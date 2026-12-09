@@ -1,0 +1,168 @@
+const auth = require('./auth.cjs');
+const http = require('node:http');
+const {randomBytes} = require('node:crypto');
+const {readFileSync} = require('node:fs');
+const html = readFileSync(__dirname + '/index.html');
+const publicAssets = new Map([
+  ['/lobby.css', 'text/css; charset=utf-8'],
+  ['/assets/hero.png', 'image/png'],
+  ['/assets/hero-extended.png', 'image/png'],
+  ['/assets/brand-bot.png', 'image/png'],
+  ['/assets/duel.png', 'image/png'],
+  ['/assets/friends.png', 'image/png'],
+  ['/assets/card-cloud.png', 'image/png'],
+].map(([path, type]) => [path, {type, content: readFileSync(__dirname + path)}]));
+const rooms = new Map();
+const roomCapacity = 4;
+const fee = .0005, slip = .0004, capital = 100000;
+const symbols = ['纸飞机科技','泡泡制造','比特币（模拟）'];
+const makePlayer = () => ({
+  token: randomBytes(24).toString('hex'), cash: capital, qty:0, entry:0,
+  fees:0, used:0, paused:false, busted:false, slots:null, active:0
+});
+function value(p, price) {
+  const exit = price * (1 - Math.sign(p.qty) * slip);
+  return p.cash + p.qty*(exit-p.entry) - Math.abs(p.qty)*exit*fee;
+}
+function fill(room,p,direction,amount,closing,forced=false) {
+  const quantity=Math.min(amount,forced ? Infinity : Math.max(0,room.liquidity-p.used));
+  if (quantity<1e-8) return;
+  const price=room.price*(1+direction*slip), cost=quantity*price*fee;
+  if (closing) {
+    p.cash-=quantity*direction*(price-p.entry);
+    p.qty=quantity===Math.abs(p.qty)?0:p.qty+direction*quantity;
+  } else {
+    p.entry=(p.entry*Math.abs(p.qty)+quantity*price)/(Math.abs(p.qty)+quantity);
+    p.qty+=direction*quantity;
+  }
+  p.cash-=cost;
+  p.fees+=cost;
+  p.used+=quantity;
+}
+const close=(r,p,part=1,forced=false)=>fill(r,p,-Math.sign(p.qty),Math.abs(p.qty)*part,true,forced);
+function validate(slots) {
+  return Array.isArray(slots) && slots.length===3 && slots.every(s=>s &&
+    ['trend','reverse','hold'].includes(s.type) && Number.isFinite(s.threshold) &&
+    s.threshold>=0 && s.threshold<=1 && Number.isFinite(s.leverage) &&
+    s.leverage>=1 && s.leverage<=5);
+}
+const fallback=[{type:'hold',threshold:0,leverage:1}];
+function tick(room) {
+  if (room.phase==='waiting'||room.phase==='done') return;
+  const now=Date.now();
+  if(room.phase==='prep' && now>=room.until) {
+    room.phase='live';
+    room.until+=600000;
+  }
+  if(room.phase==='prep') return;
+  if(now>=room.until) {
+    for(const p of room.players) close(room,p,1,true);
+    room.phase='done';
+    return;
+  }
+  room.price*=Math.exp(Math.sin(room.history.length/17)*.0015+(Math.random()-.5)*.006);
+  room.history.push(room.price);
+  room.liquidity=(15000+Math.random()*50000)/room.price;
+  for(const p of room.players) {
+    p.used=0;
+    const equity=value(p,room.price);
+    if(p.qty && equity<=Math.abs(p.qty)*room.price*.08) {close(room,p,1,true);p.busted=true;}
+    if(p.busted||p.paused||room.history.length%5) continue;
+    const s=(p.slots||fallback)[p.active];
+    const change=room.price/room.history[Math.max(0,room.history.length-11)]-1;
+    const side=s.type==='hold'||Math.abs(change)<=s.threshold?0:Math.sign(change)*(s.type==='trend'?1:-1);
+    if(p.qty&&Math.sign(p.qty)!==side) {close(room,p);continue;}
+    if(side) {
+      const target=Math.max(0,equity)*s.leverage/(room.price*(1+slip+fee));
+      fill(room,p,side,Math.max(0,target-Math.abs(p.qty)),false);
+    }
+  }
+}
+setInterval(()=>{
+  for(const [code,r] of rooms) {
+    if(Date.now()-r.created>3600000) rooms.delete(code);
+    else tick(r);
+  }
+},1000).unref();
+function reply(res,status,data) {
+  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
+  res.end(JSON.stringify(data));
+}
+async function body(req) {
+  let size=0;
+  const chunks=[];
+  for await(const chunk of req) {
+    size+=chunk.length;
+    if(size>4096) return null;
+    chunks.push(chunk);
+  }
+  try{return JSON.parse(Buffer.concat(chunks));}catch{return null;}
+}
+http.createServer(async(req,res)=>{
+  const path=req.url.split('?')[0].replace(/^\/jijiking(?=\/|$)/,'');
+  if (req.method === 'GET' && publicAssets.has(path)) {
+    const {type, content} = publicAssets.get(path);
+    res.writeHead(200, {'Content-Type': type});
+    return res.end(content);
+  }
+  if(req.method==='GET' && ['', '/', '/index.html'].includes(path)) {
+    if(req.url==='/jijiking') {res.writeHead(308,{Location:'/jijiking/'});return res.end();}
+    res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(html);
+  }
+  if (path.startsWith('/api/auth/')) {
+    try { return await auth(req, res, path, body, reply); }
+    catch (error) { console.error(error); return reply(res,500,{error:'账号服务暂时无法处理请求'}); }
+  }
+  if(req.method!=='POST'||path!=='/api/room') return reply(res,404,{error:'页面不存在'});
+  try {
+    const data=await body(req);
+    if(!data||typeof data!=='object') return reply(res,400,{error:'请求格式有误'});
+    if(data.action==='create') {
+      if(rooms.size>=200) return reply(res,503,{error:'房间已满，请稍后再试'});
+      let code;
+      do{code=randomBytes(4).toString('hex').toUpperCase();}while(rooms.has(code));
+      const p=makePlayer();
+      rooms.set(code,{created:Date.now(),phase:'waiting',players:[p]});
+      return reply(res,200,{code,token:p.token});
+    }
+    const r=rooms.get(String(data.code||'').toUpperCase());
+    if(!r) return reply(res,404,{error:'房间不存在或已过期'});
+    if(data.action==='join') {
+      if(r.players.length>=roomCapacity) return reply(res,409,{error:'房间已满（最多 4 人）'});
+      if(r.phase!=='waiting') return reply(res,409,{error:'对局已经开始'});
+      const p=makePlayer();
+      r.players.push(p);
+      return reply(res,200,{code:String(data.code).toUpperCase(),token:p.token});
+    }
+    const p=r.players.find(x=>x.token===data.token);
+    if(!p) return reply(res,403,{error:'房间凭证无效'});
+    const now=Date.now();
+    if(data.action==='start') {
+      if(p!==r.players[0]) return reply(res,403,{error:'只有房主可以开始对局'});
+      if(r.phase!=='waiting'||r.players.length<2) return reply(res,409,{error:'至少需要 2 位玩家，且房间尚未开局'});
+      const index=Math.floor(Math.random()*symbols.length);
+      r.symbol=symbols[index];r.price=[102,58,600000][index];
+      r.history=[r.price];r.liquidity=0;r.until=now+30000;r.phase='prep';
+    } else if(data.action==='loadout' && r.phase==='prep' && now<r.until && validate(data.slots)) p.slots=data.slots;
+    else if(data.action==='control' && r.phase==='live' && now<r.until && !p.busted) {
+      if(data.control==='pause') p.paused=!p.paused;
+      else if(data.control==='switch' && p.slots && [0,1,2].includes(data.slot)) p.active=data.slot;
+      else if(['half','flat'].includes(data.control)) {
+        close(r,p,data.control==='half'?.5:1);
+        if(!p.qty&&data.control==='flat')p.paused=true;
+      } else return reply(res,400,{error:'当前操作无效'});
+    } else if(data.action!=='state') return reply(res,409,{error:'当前阶段无法执行此操作'});
+    const standings=r.players.map((player,index)=>({
+      number:index+1, own:player===p, value:value(player,r.price||0),
+    })).sort((a,b)=>Math.round(b.value*100)-Math.round(a.value*100)||a.number-b.number);
+    for(const player of standings) {
+      player.rank=1+standings.filter(other=>Math.round(other.value*100)>Math.round(player.value*100)).length;
+    }
+    return reply(res,200,{
+      phase:r.phase,seconds:Math.max(0,Math.ceil(((r.until||now)-now)/1000)),symbol:r.symbol,
+      price:r.price,history:r.history?.slice(-120),value:value(p,r.price||0),qty:p.qty,
+      fees:p.fees,active:p.active,paused:p.paused,busted:p.busted,loaded:!!p.slots,
+      standings, playerCount:r.players.length, capacity:roomCapacity, isHost:r.players[0]===p
+    });
+  }catch{return reply(res,500,{error:'服务器暂时无法处理请求'});}
+}).listen(Number(process.env.PORT||3737),process.env.BIND_ADDRESS||'127.0.0.1');

@@ -1,0 +1,309 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>急急短线王</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf3df;color:#202031;font:16px system-ui}header,main{max-width:1120px;margin:auto;padding:24px}header{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;font-weight:800}.tag{border-radius:20px;background:#ffd96a;padding:6px 12px;font-size:13px}.hero{background:#252041;color:white;border-radius:30px;padding:30px;position:relative;overflow:hidden;box-shadow:5px 6px #171428}.hero h1{font-size:clamp(40px,8vw,84px);line-height:1;margin:18px 0;color:#ffdf72;letter-spacing:-.06em}.hero strong{color:#a6f5da}button,select,input,textarea{font:inherit;color:inherit}button,select{border:2px solid #252041;border-radius:12px;padding:9px 12px;background:#fff9ec}button{cursor:pointer;font-weight:750}button.primary{background:#b9a1ff;box-shadow:2px 3px #252041}button:disabled{opacity:.45;cursor:default;box-shadow:none}section.card{background:#fffdf6;border:2px solid #252041;border-radius:20px;padding:20px;margin:20px 0;min-width:0}.grid{display:grid;grid-template-columns:1.65fr 1fr;gap:18px}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}h2,h3{margin:0 0 12px}p,small{line-height:1.55}canvas{width:100%;height:200px;background:#f0ebff;border-radius:12px}textarea,input[type=text]{width:100%;border:1px solid #857a9d;border-radius:8px;padding:9px;background:white}textarea{font-family:monospace;resize:vertical}.muted{color:#5d536f}.score{font-size:27px;font-weight:900}.status{min-height:24px}ol{padding-left:26px}li{padding:3px 0}.log{max-height:180px;overflow:auto}.clock{margin-left:auto;font-variant-numeric:tabular-nums}.arena-head{display:flex;align-items:baseline;gap:12px}button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #7142cc;outline-offset:2px}[hidden]{display:none!important}@media(max-width:720px){.grid{grid-template-columns:1fr;gap:0}.hero{padding:20px}main,header{padding:16px}}
+
+body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-items:center;padding-bottom:8px}.brand{font-weight:950;font-size:22px;letter-spacing:-.04em}.topnav{display:flex;gap:6px;flex-wrap:wrap}.topnav button{border:0;background:transparent}.topnav button[aria-current=page]{background:#e8dcff;color:#4e269d}.tag{background:#eee5ff;color:#4e337d}.hero{isolation:isolate;display:grid;grid-template-columns:1.15fr .85fr;align-items:center;min-height:340px;border:2px solid #211844;background:radial-gradient(ellipse at 84% 26%,#7246ee 0%,#3e2495 44%,#26194d 78%);padding:40px;box-shadow:0 6px #221744}.hero h1{font-size:clamp(44px,7.6vw,90px);color:#fff4a8;margin:16px 0;text-shadow:3px 5px #201240}.hero p{color:#eee7ff;margin:0 0 20px}.hero strong{color:#efddff}.battle-facts{display:flex;gap:8px;flex-wrap:wrap}.battle-facts span{font-size:13px;padding:5px 9px;border-radius:8px;background:#ffffff20;color:white}.art{height:250px;position:relative;display:grid;place-items:center}.art:before{content:'';position:absolute;inset:4% 0;background:repeating-linear-gradient(90deg,transparent 0 39px,#ffffff18 39px 40px),repeating-linear-gradient(0deg,transparent 0 39px,#ffffff18 39px 40px);transform:skewY(-7deg);mask-image:radial-gradient(ellipse,#000 30%,transparent 76%)}.bot{position:relative;transform:rotate(-11deg);width:155px;height:125px;border:5px solid #23183f;border-radius:35px;background:#ffe372;box-shadow:9px 10px #23183f,0 0 60px #baa5ff80;display:grid;place-items:center}.bot:before{content:'';position:absolute;top:-31px;width:9px;height:27px;border-radius:8px;background:#232041}.bot:after{content:'';position:absolute;top:-43px;width:20px;height:20px;border:4px solid #23183f;border-radius:50%;background:#aff4dc}.face{display:flex;justify-content:center;align-items:center;gap:18px;width:108px;height:61px;background:#23183f;border-radius:19px;color:#a6ffda;font:bold 28px monospace}.spark{position:absolute;font-weight:950;color:#fff3a6;font-size:36px}.spark.one{top:30px;right:14%}.spark.two{bottom:33px;left:12%}.section-title{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin:28px 0 13px}.section-title h2{margin:0}.modes{display:grid;grid-template-columns:1fr 1fr;gap:16px}.mode{display:grid;grid-template-columns:auto 1fr;align-items:start;gap:14px;padding:19px;background:#fff;border:2px solid #27203f;border-radius:20px;box-shadow:0 4px #27203f}.mode:nth-child(2){background:#e3fff4}.mode h3{margin:0}.mode p{margin:5px 0 13px}.mode-icon{background:#e9dcff;border-radius:13px;padding:10px;font-weight:950;min-width:56px;text-align:center}.mode:nth-child(2) .mode-icon{background:#b0f0d6}.tiers{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.tiers span{border:1px solid #d9cde9;border-radius:10px;background:#fff;padding:4px 9px}.return{margin-bottom:12px}
+@media(max-width:720px){.hero{padding:22px;grid-template-columns:1fr;min-height:0}.art{height:154px}.bot{scale:.7}.modes{grid-template-columns:1fr}header{row-gap:9px}.topnav{order:2;width:100%}}
+</style><link rel="stylesheet" href="lobby.css">
+<header><span class="brand"><img class="brand-bot" src="assets/brand-bot.png" alt=""> 急急短线王</span><nav class="topnav" aria-label="主导航"><button id="homeNav" aria-current="page">竞技大厅</button><button id="studioNav">策略工坊</button><button id="arenaNav" hidden>当前对局</button></nav><span class="tag">好友联机 · 合成行情</span></header>
+<main>
+<div id="homeScreen">
+<section class="hero lobby-hero">
+<div class="hero-copy">
+<h1>急急短线王</h1>
+<p class="hero-tagline">放出你的量化交易机器人！</p>
+<div class="battle-facts"><span>自然语言量化交易</span><span>快速对局</span><span>实盘模拟</span></div>
+</div>
+<img class="hero-art" alt="" src="assets/hero-extended.png">
+<aside class="guest-panel">
+<div class="guest-heading">
+<span class="guest-avatar"><img src="assets/brand-bot.png" alt=""></span>
+<div class="guest-copy"><strong id="accountName">游客 · 未登录</strong><p id="accountHint">登录后查看段位和天梯排名</p></div>
+</div>
+<button class="guest-cta" id="openLogin" type="button">登录 / 注册</button>
+<dialog class="login-dialog" id="loginDialog" aria-labelledby="loginTitle">
+<h2 id="loginTitle">登录 / 注册</h2>
+<form id="loginForm">
+<label>用户名<input name="username" autocomplete="username" required minlength="3" maxlength="24" pattern="[a-zA-Z0-9_]{3,24}"></label>
+<label>密码<input name="password" type="password" autocomplete="current-password" required minlength="8" maxlength="128"></label>
+<p id="loginStatus" role="status"></p>
+<div class="login-actions"><button type="submit">登录</button><button type="button" id="switchLogin">注册账号</button><button type="button" id="closeLogin">取消</button></div>
+</form>
+</dialog>
+</aside>
+</section>
+<div class="modes" id="lobby">
+<article class="mode duel-mode">
+<h2>1V1 排位</h2>
+<button id="crowd" disabled>🔒 登录后匹配</button>
+</article>
+<article class="mode friend-mode">
+<div class="friend-art"><h2>好友对战</h2></div>
+<div class="friend-actions">
+<button id="duel" class="primary">创建好友房</button>
+<span class="friend-divider" aria-hidden="true">或</span>
+<div class="friend-join">
+<input id="roomCode" aria-label="好友房间码" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="输入好友房间码">
+<button id="join" type="button">加入房间</button>
+</div>
+<p id="lobbyStatus" role="status"></p>
+</div>
+</article>
+</div>
+</div>
+<div class="grid" id="gameLayout" hidden>
+<div id="arenaScreen">
+<section class="card"><div class="arena-head"><h2 id="phase">等待匹配</h2><strong class="clock" id="clock">—</strong></div>
+<p id="roomInfo"></p><button id="invite" hidden>复制邀请链接</button> <button id="startRoom" hidden>开始对局</button><p id="market" class="muted">匹配后掉落模拟标的</p>
+<canvas id="chart" width="780" height="240" aria-label="模拟价格走势图"></canvas>
+<p id="account" class="score">¥100,000.00</p><p id="detail" class="muted">初始虚拟本金</p>
+<div id="prep" hidden><p>选择并保存备战策略，开赛后锁定。未保存时保持空仓。</p><div class="row"><label>主力 <select id="mainPick"></select></label><label>替补一 <select id="subOne"></select></label><label>替补二 <select id="subTwo"></select></label></div><button id="ready">保存本局策略</button></div>
+<div id="controls" class="row" hidden><label>切换 <select id="switcher"></select></label><button id="pause">暂停</button><button id="half">平一半</button><button id="flat">全部平仓</button></div>
+<p class="status" id="status" role="status"></p><ol id="logs" class="log"></ol></section>
+</div>
+<div>
+<section class="card" id="studioScreen" hidden><h2>策略工坊</h2><p class="muted">关键词模板演示。填写「趋势」「反转」或「空仓」生成示例，再直接编辑下方策略代码。</p>
+<label for="idea">策略想法</label><input id="idea" type="text" value="趋势">
+<button id="generate">生成示例</button>
+<p id="syntax"><small>每个槽一行。语法为 类型 阈值 杠杆；类型支持 trend、reverse、hold。阈值写成小数，杠杆为 1–5。</small></p>
+<label for="code">策略代码</label><textarea id="code" rows="4" aria-describedby="syntax" spellcheck="false">trend 0.002 2
+reverse 0.003 3
+hold 0 1</textarea>
+<p id="validation" class="muted" role="status"></p></section>
+<section class="card" id="rankScreen"><h2>场上排名</h2><p class="muted" id="rankNote">按模拟平仓后净收益排列</p><ol id="rank"></ol></section>
+</div></div>
+<section class="card" id="rulesScreen" hidden><strong>本局模拟规则</strong><p>手续费 0.05%，滑点 0.04%，普通成交按每秒模拟流动性限额撮合。维持保证金率 8%，触发爆仓即强平并停止交易。终局用最后一笔模拟报价强制结算。上述参数及 1 主 2 替仅用于试玩。真实行情、公开排位积分、AI 生成和社区策略授权待接入。</p></section>
+</main>
+<footer class="site-footer"><span>© 2026 急急短线王</span><span>模拟交易 · 虚拟资金</span></footer>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const principal = 100000, fee = 0.0005, slip = 0.0004;
+const money = n => '¥' + n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const pct = n => ((n / principal - 1) * 100).toFixed(2) + '%';
+const slots = ['策略 1','策略 2','策略 3'];
+let game, timer;
+function showScreen(screen) {
+  const arena = screen === 'arena', studio = screen === 'studio';
+  el('homeScreen').hidden = screen !== 'home';
+  el('gameLayout').hidden = screen === 'home';
+  el('gameLayout').style.gridTemplateColumns = studio ? '1fr' : '';
+  el('arenaScreen').hidden = el('rankScreen').hidden = el('rulesScreen').hidden = !arena;
+  el('studioScreen').hidden = !studio;
+  for (const name of ['home','studio','arena']) {
+    if (name === screen) el(name+'Nav').setAttribute('aria-current','page');
+    else el(name+'Nav').removeAttribute('aria-current');
+  }
+}
+el('homeNav').onclick = () => showScreen('home');
+el('studioNav').onclick = () => showScreen('studio');
+el('arenaNav').onclick = () => showScreen('arena');
+function options(select, labels, selected) {
+  select.replaceChildren(...labels.map((label,i) => new Option(label, i)));
+  select.value = selected;
+}
+const pickers = ['mainPick','subOne','subTwo'].map(el);
+const selections = [0,1,2];
+pickers.forEach((picker,i) => {
+  options(picker,slots,i);
+  picker.onchange = () => {
+    const selected = Number(picker.value), previous = selections.indexOf(selected);
+    selections[previous] = selections[i];
+    selections[i] = selected;
+    pickers[previous].value = selections[previous];
+  };
+});
+function parse() {
+  const lines = el('code').value.trim().split(/\n/);
+  if (lines.length !== 3) throw Error('请填写三行策略代码。');
+  return lines.map((line,i) => {
+    const fields = line.trim().split(/\s+/), [type, threshold, leverage] = fields;
+    if (fields.length !== 3 || !['trend','reverse','hold'].includes(type) ||
+        !Number.isFinite(+threshold) || +threshold < 0 || +threshold > 1 ||
+        !Number.isFinite(+leverage) || +leverage < 1 || +leverage > 5) {
+      throw Error('策略 ' + (i + 1) + ' 格式无效。阈值须介于 0 和 1，杠杆须介于 1 和 5。');
+    }
+    return {type, threshold:+threshold, leverage:+leverage};
+  });
+}
+function draw() {
+  const canvas = el('chart'), c = canvas.getContext('2d'), {width:w,height:h} = canvas;
+  c.clearRect(0,0,w,h);
+  c.strokeStyle='#d9cef0';
+  for (let y=30;y<h;y+=45) {c.beginPath();c.moveTo(12,y);c.lineTo(w-12,y);c.stroke();}
+  if (!game) return;
+  const data = game.history, low = Math.min(...data)*.998, high = Math.max(...data)*1.002;
+  c.strokeStyle='#6240d0';c.lineWidth=4;c.beginPath();
+  data.forEach((p,i) => c[i?'lineTo':'moveTo'](12+(w-24)*i/Math.max(1,data.length-1),12+(h-24)*(high-p)/(high-low)));
+  c.stroke();
+}
+let session, poll, busy=false;
+const states={waiting:'等待好友',prep:'备战',live:'对局中',done:'已结算'};
+const invited=new URL(location.href).searchParams.get('room');
+if(invited) el('roomCode').value=invited;
+try{session=JSON.parse(sessionStorage.getItem('jijiking-room'));}catch{}
+async function call(action, extra={}) {
+  const response=await fetch('./api/room',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...session,action,...extra})});
+  const result=await response.json();
+  if(!response.ok) throw Object.assign(Error(result.error),{status:response.status});
+  return result;
+}
+function render(r) {
+  el('phase').textContent=states[r.phase];
+  el('clock').textContent=r.phase==='waiting'?'—':Math.floor(r.seconds/60)+':'+String(r.seconds%60).padStart(2,'0');
+  el('roomInfo').textContent='房间码 '+session.code+' · '+r.playerCount+'/'+r.capacity+' 人';
+  el('startRoom').hidden=r.phase!=='waiting'||!r.isHost;
+  el('startRoom').disabled=r.playerCount<2;
+  el('invite').hidden=r.phase!=='waiting';
+  el('market').textContent=r.symbol ? r.symbol+' · 合成报价 '+money(r.price) : '房主开始对局后揭晓标的';
+  el('account').textContent=money(r.value)+' · '+pct(r.value);
+  el('detail').textContent=(r.busted?'已爆仓':r.qty ? (r.qty>0?'多仓 ':'空仓 ')+Math.abs(r.qty).toFixed(3):'空仓中')+' · 已付手续费 '+money(r.fees);
+  el('prep').hidden=r.phase!=='prep';
+  el('controls').hidden=r.phase!=='live';
+  el('pause').textContent=r.paused?'继续':'暂停';
+  el('pause').disabled=r.busted;
+  el('switcher').disabled=!r.loaded||r.busted;
+  el('half').disabled=el('flat').disabled=!r.qty||r.busted;
+  for(const id of ['code','idea','generate']) el(id).disabled=r.phase==='live';
+  el('rankNote').textContent=r.phase==='waiting'?'等待好友加入，由房主开始对局':
+    r.standings.map(p=>p.rank+' 名 '+(p.own?'你':'玩家 '+p.number)+' '+pct(p.value)).join(' · ');
+  if(r.history){game={history:r.history};draw();}
+  if(r.phase==='done') {
+    const rank=r.standings.find(p=>p.own).rank;
+    el('status').textContent='已按模拟平仓价值结算 · 第 '+rank+' 名';
+    el('arenaNav').textContent='上局赛果';
+    el('duel').disabled=el('join').disabled=false;
+    clearInterval(poll);
+  }
+}
+async function refresh() {
+  if(busy||!session)return;
+  busy=true;
+  try{render(await call('state'));}
+  catch(error){
+    el('status').textContent=error.message;
+    if([403,404].includes(error.status)) {
+      clearInterval(poll);session=null;sessionStorage.removeItem('jijiking-room');
+      el('duel').disabled=el('join').disabled=false;
+    }
+  }finally{busy=false;}
+}
+function enter() {
+  el('arenaNav').hidden=false;el('arenaNav').textContent='当前房间';
+  el('duel').disabled=el('join').disabled=true;
+  el('status').textContent='';
+  options(el('switcher'),['主力','替补一','替补二'],0);
+  showScreen('arena');
+  clearInterval(poll);poll=setInterval(refresh,1000);refresh();
+}
+async function connect(action) {
+  el('duel').disabled=el('join').disabled=true;
+  try{
+    session=await call(action,{code:el('roomCode').value.trim()});
+    sessionStorage.setItem('jijiking-room',JSON.stringify(session));
+    el('lobbyStatus').textContent='';
+    enter();
+  }catch(error){
+    el('lobbyStatus').textContent=error.message;
+    el('duel').disabled=el('join').disabled=false;
+  }
+}
+async function command(action,extra) {
+  try {return await call(action,extra);}
+  catch(error){el('status').textContent=error.message;return null;}
+}
+let accountName = null;
+let authMode = 'login';
+async function accountRequest(action, data) {
+  const response = await fetch('./api/auth/' + action, data && {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(data),
+  });
+  const result = await response.json();
+  if (!response.ok) throw Error(result.error);
+  return result.username;
+}
+function showAccount(username) {
+  accountName = username;
+  el('accountName').textContent = username || '游客 · 未登录';
+  el('accountHint').textContent = username ? '已登录' : '登录后查看段位和天梯排名';
+  el('openLogin').textContent = username ? '退出登录' : '登录 / 注册';
+}
+function showAuthMode(mode) {
+  authMode = mode;
+  const registering = mode === 'register';
+  el('loginTitle').textContent = registering ? '注册账号' : '登录';
+  el('loginForm').querySelector('[type=submit]').textContent = registering ? '注册并登录' : '登录';
+  el('loginForm').elements.password.autocomplete = registering ? 'new-password' : 'current-password';
+  el('switchLogin').textContent = registering ? '已有账号' : '注册账号';
+  el('loginStatus').textContent = '';
+}
+el('openLogin').onclick = async () => {
+  if (!accountName) {
+    showAuthMode('login');
+    el('loginDialog').showModal();
+    return;
+  }
+  try { showAccount(await accountRequest('logout', {})); }
+  catch (error) { el('accountHint').textContent = error.message; }
+};
+el('switchLogin').onclick = () => showAuthMode(authMode === 'login' ? 'register' : 'login');
+el('closeLogin').onclick = () => el('loginDialog').close();
+el('loginDialog').addEventListener('close', () => el('loginForm').reset());
+el('loginForm').onsubmit = async event => {
+  event.preventDefault();
+  const submit = event.submitter;
+  submit.disabled = true;
+  el('switchLogin').disabled = true;
+  el('loginStatus').textContent = '';
+  try {
+    showAccount(await accountRequest(authMode, Object.fromEntries(new FormData(event.target))));
+    el('loginDialog').close();
+  } catch (error) {
+    el('loginStatus').textContent = error.message;
+  } finally {
+    submit.disabled = false;
+    el('switchLogin').disabled = false;
+  }
+};
+accountRequest('me').then(showAccount).catch(() => {});
+el('duel').onclick=()=>connect('create');
+el('join').onclick=()=>connect('join');
+el('startRoom').onclick=async()=>{
+  el('startRoom').disabled=true;
+  const state=await command('start');
+  if(state) render(state);
+  else if(session) await refresh();
+};
+el('invite').onclick=async()=>{
+  const link=new URL(location.href);link.searchParams.set('room',session.code);
+  try{await navigator.clipboard.writeText(link.href);el('status').textContent='邀请链接已复制。';}
+  catch{el('status').textContent='请分享房间码 '+session.code;}
+};
+el('ready').onclick=async()=>{
+  try{
+    const strategies=parse();
+    const r=await command('loadout',{slots:selections.map(i=>strategies[i])});
+    if(r)el('status').textContent='已保存。备战结束前仍可更换策略。';
+  }catch(error){el('status').textContent=error.message;}
+};
+async function control(control,slot){
+  const r=await command('control',{control,slot});
+  if(r)render(r);
+}
+el('pause').onclick=()=>control('pause');
+el('half').onclick=()=>control('half');
+el('flat').onclick=()=>control('flat');
+el('switcher').onchange=()=>control('switch',Number(el('switcher').value));
+el('generate').onclick=()=>{
+  const idea=el('idea').value;
+  const line=idea.includes('空仓')?'hold 0 1':idea.includes('反转')?'reverse 0.003 2':idea.includes('趋势')?'trend 0.002 2':'';
+  if(!line){el('validation').textContent='请输入「趋势」「反转」或「空仓」。';return;}
+  el('code').value=[line,'reverse 0.005 1','hold 0 1'].join('\n');
+  el('validation').textContent='已生成关键词示例。';
+};
+if(session)enter();else draw();
+</script>
