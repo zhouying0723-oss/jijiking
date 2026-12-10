@@ -18,6 +18,26 @@ const rooms = new Map();
 const roomCapacity = 4;
 const fee = .0005, slip = .0004, capital = 100000;
 const bitcoin = {symbol:'比特币（模拟）',price:600000}, matchDurationMs=60000;
+const liveTicker='https://api.exchange.coinbase.com/products/BTC-USD/ticker';
+const quoteMaxAge=8000;
+let liveQuote=null, quotePending=false, previousRequest=0, quoteCooldown=0;
+function freshQuote(now=Date.now()) {
+  return liveQuote&&now-liveQuote.receivedAt<=quoteMaxAge&&now-liveQuote.time<=quoteMaxAge?liveQuote:null;
+}
+async function refreshLiveQuote(now=Date.now()) {
+  if(quotePending||now-previousRequest<1000||now<quoteCooldown) return;
+  quotePending=true;previousRequest=now;
+  try {
+    const res=await fetch(liveTicker,{signal:AbortSignal.timeout(1800),redirect:'error',cache:'no-store'});
+    if(!res.ok) {
+      if(res.status===429) quoteCooldown=Date.now()+15000;
+      return;
+    }
+    const data=await res.json(), price=Number(data.price), time=Date.parse(data.time), receivedAt=Date.now();
+    if(Number.isFinite(price)&&price>0&&Number.isFinite(time)&&time<=receivedAt+3000&&
+      receivedAt-time<=quoteMaxAge&&(!liveQuote||time>=liveQuote.time))liveQuote={price,time,receivedAt};
+  } catch {} finally {quotePending=false;}
+}
 const defaultStrategy={type:'trend',threshold:.002,leverage:2};
 const makePlayer = (identity={}) => ({
   ...identity,
@@ -78,12 +98,25 @@ function makePracticeBot() {
 function tick(room) {
   if (room.phase!=='live') return;
   const now=Date.now();
+  const quote=room.mode==='live'?freshQuote(now):null;
   if(now>=room.until) {
+    if(quote) {room.price=quote.price;room.quoteAt=quote.time;}
+    if(room.mode==='live') room.quoteStatus=quote?'fresh':'last';
     for(const p of room.players) close(room,p,1,true);
     room.phase='done';
     return;
   }
-  room.price*=Math.exp(Math.sin(room.history.length/17)*.0015+(Math.random()-.5)*.006);
+  if(room.mode==='live') {
+    room.quoteStatus=quote?'fresh':'stale';
+    if(!quote) {
+      room.history.push(null);
+      for(const p of room.players) p.signal=null;
+      return;
+    }
+    room.price=quote.price;room.quoteAt=quote.time;
+  } else {
+    room.price*=Math.exp(Math.sin(room.history.length/17)*.0015+(Math.random()-.5)*.006);
+  }
   room.history.push(room.price);
   room.liquidity=(15000+Math.random()*50000)/room.price;
   for(const p of room.players) {
@@ -92,7 +125,9 @@ function tick(room) {
     if(p.qty && equity<=Math.abs(p.qty)*room.price*.08) {close(room,p,1,true);p.busted=true;}
     if(p.busted||p.paused||room.history.length%5) continue;
     const s=p.strategy;
-    const change=room.price/room.history[Math.max(0,room.history.length-11)]-1;
+    const prior=room.history.slice(-11).filter(Number.isFinite);
+    if(prior.length<2) continue;
+    const change=room.price/prior[0]-1;
     const side=s.type==='hold'||Math.abs(change)<=s.threshold?0:Math.sign(change)*(s.type==='trend'?1:-1);
     p.signal={side,change};
     if(p.qty&&Math.sign(p.qty)!==side) {close(room,p);continue;}
@@ -103,6 +138,7 @@ function tick(room) {
   }
 }
 setInterval(()=>{
+  if([...rooms.values()].some(r=>r.mode==='live'&&r.phase!=='done'))void refreshLiveQuote();
   for(const [code,r] of rooms) {
     if(Date.now()-r.created>3600000) rooms.delete(code);
     else tick(r);
@@ -155,7 +191,7 @@ http.createServer(async(req,res)=>{
       let code;
       do{code=randomBytes(4).toString('hex').toUpperCase();}while(rooms.has(code));
       const p=makePlayer(await roomIdentity(req,data.nickname,1));
-      rooms.set(code,{created:Date.now(),phase:'waiting',players:[p]});
+      rooms.set(code,{created:Date.now(),phase:'waiting',mode:'simulated',players:[p]});
       return reply(res,200,{code,token:p.token});
     }
     const r=rooms.get(String(data.code||'').toUpperCase());
@@ -171,7 +207,13 @@ http.createServer(async(req,res)=>{
     const p=r.players.find(x=>!x.bot&&x.token===data.token);
     if(!p) return reply(res,403,{error:'房间凭证无效'});
     const now=Date.now();
-    if(data.action==='addBot'||data.action==='removeBot') {
+    if(data.action==='quoteMode') {
+      if(p!==r.players[0]) return reply(res,403,{error:'只有房主可以选择行情'});
+      if(r.phase!=='waiting') return reply(res,409,{error:'开局后不可切换行情'});
+      if(!['live','simulated'].includes(data.mode)) return reply(res,400,{error:'不支持该类行情'});
+      r.mode=data.mode;
+      if(r.mode==='live')void refreshLiveQuote(now);
+    } else if(data.action==='addBot'||data.action==='removeBot') {
       if(p!==r.players[0]) return reply(res,403,{error:'只有房主可以添加或移除机器人'});
       if(r.phase!=='waiting') return reply(res,409,{error:'只能在开局前调整机器人'});
       const botIndex=r.players.findIndex(player=>player.bot);
@@ -186,7 +228,10 @@ http.createServer(async(req,res)=>{
     } else if(data.action==='start') {
       if(p!==r.players[0]) return reply(res,403,{error:'只有房主可以开始对局'});
       if(r.phase!=='waiting'||r.players.length<2) return reply(res,409,{error:'至少需要 2 名参赛者，且房间尚未开局'});
-      r.symbol=bitcoin.symbol;r.price=bitcoin.price;
+      const quote=r.mode==='live'?freshQuote(now):null;
+      if(r.mode==='live'&&!quote) return reply(res,409,{error:'还没收到实时报价，可稍等或切回合成行情'});
+      r.symbol=quote?'BTC/USD':bitcoin.symbol;r.price=quote?quote.price:bitcoin.price;
+      r.quoteStatus=quote?'fresh':'simulated';r.quoteAt=quote?.time??null;
       r.history=[r.price];r.liquidity=0;r.startedAt=now;r.until=now+matchDurationMs;r.phase='live';
       r.trades=new Map();r.tradeSequence=0;
     } else if(data.action==='loadout') {
@@ -195,6 +240,7 @@ http.createServer(async(req,res)=>{
       const {type,threshold,leverage}=data.strategy;
       p.strategy={type,threshold,leverage};
     } else if(data.action==='control' && r.phase==='live' && now<r.until && !p.busted) {
+      if(r.mode==='live'&&!freshQuote(now)&&['half','flat'].includes(data.control))return reply(res,409,{error:'实时行情断开，恢复后再平仓'});
       if(data.control==='pause') p.paused=!p.paused;
       else if(['half','flat'].includes(data.control)) {
         close(r,p,data.control==='half'?.5:1);
@@ -208,7 +254,10 @@ http.createServer(async(req,res)=>{
       player.rank=1+standings.filter(other=>Math.round(other.value*100)>Math.round(player.value*100)).length;
     }
     return reply(res,200,{
-      phase:r.phase,seconds:Math.max(0,Math.ceil(((r.until||now)-now)/1000)),symbol:r.symbol||bitcoin.symbol,
+      mode:r.mode,quoteReady:r.mode==='simulated'||!!freshQuote(now),
+      quoteStatus:r.phase==='waiting'?(r.mode==='simulated'?'simulated':freshQuote(now)?'fresh':'connecting'):r.quoteStatus,
+      quoteAt:r.phase==='waiting'&&r.mode==='live'?freshQuote(now)?.time??null:r.quoteAt,
+      phase:r.phase,seconds:Math.max(0,Math.ceil(((r.until||now)-now)/1000)),symbol:r.symbol||(r.mode==='live'?'BTC/USD':bitcoin.symbol),
       price:r.price,history:r.history?.slice(-120),trades:r.trades?[...r.trades.values()]:[],value:value(p,r.price||0),qty:p.qty,
       fees:p.fees,paused:p.paused,busted:p.busted,loaded:!!p.strategy,
       strategy:p.strategy,signal:p.signal,

@@ -22,19 +22,27 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   const port = await availablePort();
   const authDir=fs.mkdtempSync(path.join(os.tmpdir(),'jijiking-auth-test-'));
   const child = spawn(process.execPath, ['-e', `
-    let offset=0, tick;
+    let offset=0, tick, matchFeed=false, quotePrice=125000, tickerRequests=0;
     const now=Date.now.bind(Date);
     Date.now=()=>now()+offset;
     Math.random=()=>.9;
+    global.fetch=async (url)=>{
+      if(url!=='https://api.exchange.coinbase.com/products/BTC-USD/ticker') throw new Error('unverified upstream');
+      tickerRequests++;
+      if(!matchFeed) throw new Error('offline fixture');
+      return {ok:true,json:async()=>({price:String(quotePrice),time:new Date(Date.now()).toISOString()})};
+    };
     const interval=global.setInterval;
     global.setInterval=(fn, delay, ...args)=>{
       if(delay===1000) tick=fn;
       return interval(fn, delay, ...args);
     };
     require(process.argv[1]);
-    process.on('message', ({ advance, ticks })=>{
-      for(let i=0;i<ticks;i++){offset+=advance;tick();}
-      process.send('advanced');
+    process.on('message', async ({ advance, ticks, feed, price })=>{
+      if(feed!==undefined)matchFeed=feed;
+      if(price!==undefined)quotePrice=price;
+      for(let i=0;i<ticks;i++){offset+=advance;tick();await new Promise(done=>setImmediate(done));}
+      process.send({advanced:true,tickerRequests});
     });
   `, resolve(__dirname, '../server.cjs')], {
     env:{...process.env,PORT:String(port),BIND_ADDRESS:'127.0.0.1',JIJIKING_AUTH_DIR:authDir},
@@ -61,10 +69,10 @@ test('friend-room host can manage a bot and play a complete one-player match', a
     assert.equal(response.status,status);
     return response.json();
   }
-  async function advance(ms,ticks) {
+  async function advance(ms,ticks,extra={}) {
     const message=once(child,'message');
-    child.send({advance:ms,ticks});
-    assert.equal((await message)[0],'advanced');
+    child.send({advance:ms,ticks,...extra});
+    const [result]=await message;assert.ok(result.advanced);return result;
   }
 
   // Exercise the real inline UI code against the test server without a browser.
@@ -240,4 +248,37 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   assert.equal(finished.phase,'done');
   assert.ok(finished.trades.some(t=>t.player===1&&t.side==='buy'&&t.closing&&t.forced&&t.position===0));
   assert.ok(finished.trades.some(t=>t.player===2&&t.side==='sell'&&t.closing&&t.forced&&t.position===0));
+
+  // One public venue feed for all live rooms; no quote means no fictitious fills.
+  const live=await request('create',{nickname:'实时房主'});
+  const secondLive=await request('create',{nickname:'另一间实时房'});
+  const liveGuest=await request('join',{code:live.code,nickname:'实时好友'});
+  await request('quoteMode',{...liveGuest,mode:'live'},403);
+  await request('addBot',live);
+  await request('quoteMode',{...live,mode:'live'});
+  await request('quoteMode',{...secondLive,mode:'live'});
+  await request('start',live,409);
+  const before=(await advance(0,0)).tickerRequests;
+  const after=(await advance(1000,1,{feed:true})).tickerRequests;
+  assert.equal(after-before,1);
+  assert.equal((await request('state',live)).quoteReady,true);
+  const opened=await request('start',live);
+  assert.equal(opened.price,125000);
+  assert.equal(opened.symbol,'BTC/USD');
+  assert.equal(opened.quoteStatus,'fresh');
+  await request('quoteMode',{...live,mode:'simulated'},409);
+  await advance(1000,2,{price:126000});
+  assert.equal((await request('state',liveGuest)).price,126000);
+  await advance(1000,12,{feed:false});
+  const disconnected=await request('state',live);
+  assert.equal(disconnected.quoteStatus,'stale');
+  assert.equal(disconnected.price,126000);
+  assert.equal(disconnected.history.at(-1),null);
+  await request('control',{...live,control:'flat'},409);
+  await advance(1000,2,{feed:true,price:127000});
+  const recovered=await request('state',liveGuest);
+  assert.equal(recovered.quoteStatus,'fresh');
+  assert.equal(recovered.price,127000);
+  await advance(100000,1,{feed:false});
+  assert.equal((await request('state',live)).quoteStatus,'last');
 });
