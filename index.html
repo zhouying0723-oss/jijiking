@@ -128,7 +128,7 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 <section class="arena-card" id="arenaIntro" hidden>
   <div class="arena-card-top"><h3>召集对手</h3><span class="arena-chip">比特币 · 1 分钟</span></div>
   <p id="roomHint">邀请好友，或加个机器人。凑齐两位就能开打。</p>
-  <div class="arena-quote"><label id="quotePicker">报价来源 <select id="quoteMode"><option value="simulated">合成行情</option><option value="live">真实 BTC/USD（试用）</option></select></label><small id="quoteNotice"></small></div>
+  <div class="arena-quote"><label id="quotePicker">报价来源 <select id="quoteMode"><option value="simulated">合成行情</option><option id="liveQuoteOption" value="live">真实行情（试用）</option></select></label><small id="quoteNotice"></small></div>
   <div class="arena-actions"><button id="invite" type="button" hidden>复制邀请文案</button><button id="botToggle" type="button" hidden>添加机器人</button><button id="startRoom" type="button" hidden>开始对局 <span aria-hidden="true">→</span></button></div>
 <textarea id="inviteDraft" aria-label="邀请文案，长按可以复制" rows="3" readonly hidden></textarea>
 </section>
@@ -168,7 +168,7 @@ hold 0 1</textarea>
 'use strict';
 const el = id => document.getElementById(id);
 const principal = 100000, fee = 0.0005, slip = 0.0004;
-const money = n => (roomState?.mode==='live'?'US$':'¥') + n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const money = n => (roomState?.mode==='live'?(roomState.quoteCurrency==='USDT'?'USDT ':'US$'):'¥') + n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const pct = n => ((n / principal - 1) * 100).toFixed(2) + '%';
 const slots = ['策略一','策略二','策略三'];
 const defaultCode='trend 0.002 2\nreverse 0.003 3\nhold 0 1';
@@ -312,11 +312,14 @@ function render(r) {
   el('quotePicker').hidden=!r.isHost;
   el('quoteMode').value=r.mode||'simulated';
   el('quoteMode').disabled=quotePending;
-  el('quoteNotice').textContent=r.mode==='live'?(r.quoteReady?'Coinbase BTC/USD · 每秒取样 · 仅模拟成交':'正在等 Coinbase 报价，可切回合成行情。'):'合成行情 · 虚拟资金';
+  const feedName=(r.quoteSource||'Coinbase')+' '+(r.quoteSymbol||'BTC/USD');
+  el('liveQuoteOption').textContent='真实 '+(r.quoteSymbol||'BTC/USD')+'（试用）';
+  el('liveQuoteOption').disabled=r.liveAvailable===false;
+  el('quoteNotice').textContent=r.mode==='live'?(r.quoteReady?feedName+' · 每秒取样 · 仅模拟成交':'正在等 '+feedName+' 报价，可切回合成行情。'):'合成行情 · 虚拟资金';
   el('feedStatus').textContent=r.mode!=='live'?'合成报价 · 模拟成交':r.quoteStatus==='stale'?
     '行情暂断，已暂停模拟成交；使用最后有效报价估值。':r.quoteStatus==='last'?
-    '收盘时行情暂断，已按最后有效报价模拟结算。':'Coinbase BTC/USD · 每秒取样 · 模拟成交';
-  el('equityLabel').textContent=r.mode==='live'?'账户净值 · 虚拟美元 · 本局收益率':'账户净值 · 虚拟资金 · 本局收益率';
+    '收盘时行情暂断，已按最后有效报价模拟结算。':feedName+' · 每秒取样 · 模拟成交';
+  el('equityLabel').textContent=r.mode==='live'?'账户净值 · 虚拟 '+(r.quoteCurrency||'USD')+' · 本局收益率':'账户净值 · 虚拟资金 · 本局收益率';
   el('roomHint').textContent=r.isHost?'邀请好友，或加个机器人。凑齐两位就能开打。':'等房主开局，你可以先启用本局策略。';
   el('loadoutState').textContent=loadoutPending?'正在启用…':r.loaded?'已启用':'未启用';
   hasBot=r.standings.some(p=>p.bot);
@@ -330,7 +333,7 @@ function render(r) {
   el('startRoom').hidden=r.phase!=='waiting'||!r.isHost;
   el('startRoom').disabled=startPending||quotePending||r.playerCount<2||(r.mode==='live'&&!r.quoteReady);
   el('invite').hidden=r.phase!=='waiting';
-  el('market').textContent=Number.isFinite(r.price) ? r.symbol+' · '+money(r.price) : '比特币（模拟）';
+  el('market').textContent=Number.isFinite(r.price) ? r.symbol+' · '+money(r.price) : r.symbol||'比特币（模拟）';
   el('account').textContent=money(r.value)+' · '+pct(r.value);
   el('detail').textContent=(r.busted?'已爆仓':r.qty ? (r.qty>0?'多仓 ':'空仓 ')+Math.abs(r.qty).toFixed(3):'空仓中')+' · 已付手续费 '+money(r.fees);
   el('strategyDetail').textContent=strategyStatus(r);

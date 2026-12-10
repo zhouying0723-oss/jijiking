@@ -282,3 +282,87 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   await advance(100000,1,{feed:false});
   assert.equal((await request('state',live)).quoteStatus,'last');
 });
+
+test('Gate opt-in shares one socket, rejects invalid trades and resumes only on fresh quotes', async t=>{
+  const port=await availablePort();
+  const child=spawn(process.execPath,['-e',`
+    let tick,offset=0,count=0,latest;
+    const now=Date.now.bind(Date);
+    Date.now=()=>now()+offset;
+    const interval=global.setInterval;
+    global.setInterval=(fn,delay,...args)=>{
+      if(delay===1000)tick=fn;
+      return interval(fn,delay,...args);
+    };
+    global.fetch=()=>{throw new Error('unexpected HTTP ticker')};
+    global.WebSocket=class extends EventTarget {
+      constructor(url) {
+        super(); if(url!=='wss://api.gateio.ws/ws/v4/')throw new Error('wrong endpoint');
+        count++;latest=this;
+        setImmediate(()=>this.dispatchEvent(new Event('open')));
+      }
+      send(raw) {this.subscription=JSON.parse(raw);}
+      close() {}
+    };
+    require(process.argv[1]);
+    process.on('message',async ({ms=0,drop=false,price,age=0,pair='BTC_USDT',id=1})=>{
+      if(drop)latest.dispatchEvent(new Event('close'));
+      offset+=ms;
+      if(price!==undefined)latest.dispatchEvent(new MessageEvent('message',{data:JSON.stringify({
+        channel:'spot.trades',event:'update',result:{id,price,currency_pair:pair,create_time_ms:String(Date.now()-age)}
+      })}));
+      tick();await new Promise(done=>setImmediate(done));process.send({count,subscription:latest?.subscription});
+    });
+  `,resolve(__dirname,'../server.cjs')],{
+    env:{...process.env,PORT:String(port),BIND_ADDRESS:'127.0.0.1',JIJIKING_LIVE_SOURCE:'gate'},
+    stdio:['ignore','ignore','inherit','ipc']
+  });
+  t.after(()=>child.kill());
+  const base='http://127.0.0.1:'+port+'/jijiking/';
+  let page;
+  for(let i=0;i<50&&!page;i++){
+    try{page=await fetch(base);}catch{await new Promise(done=>setTimeout(done,50));}
+  }
+  assert.equal(page?.status,200);
+  assert.match(await page.text(),/id="liveQuoteOption"/);
+  async function request(action,fields={},status=200){
+    const response=await fetch(base+'api/room',{method:'POST',body:JSON.stringify({action,...fields})});
+    assert.equal(response.status,status);return response.json();
+  }
+  async function step(fields={}){
+    const promise=once(child,'message');child.send(fields);return (await promise)[0];
+  }
+  const host=await request('create');
+  const second=await request('create');
+  await request('addBot',host);
+  await request('quoteMode',{...host,mode:'live'});
+  await request('quoteMode',{...second,mode:'live'});
+  const subscribed=await step();
+  assert.equal(subscribed.count,1);
+  assert.equal(subscribed.subscription.channel,'spot.trades');
+  assert.deepEqual(subscribed.subscription.payload,['BTC_USDT']);
+  await step({price:'11111',pair:'ETH_USDT'});
+  await step({price:'11000',age:12000});
+  await request('start',host,409);
+  await step({price:'120000'});
+  assert.equal((await request('state',second)).quoteReady,true);
+  const started=await request('start',host);
+  assert.equal(started.symbol,'BTC/USDT');
+  assert.equal(started.quoteSource,'Gate');
+  assert.equal(started.quoteCurrency,'USDT');
+  assert.equal(started.price,120000);
+  await step({ms:1000,price:'200000',id:1}); // Duplicate is ignored.
+  assert.equal((await request('state',host)).price,120000);
+  await step({ms:1000,price:'123000',id:2});
+  assert.equal((await request('state',host)).price,123000);
+  assert.equal((await step({drop:true})).count,1);
+  const stale=await request('state',host);
+  assert.equal(stale.quoteStatus,'stale');
+  assert.equal(stale.history.at(-1),null);
+  await request('control',{...host,control:'flat'},409);
+  assert.equal((await step({ms:1000})).count,2);
+  await step({ms:1000,price:'125000',id:3});
+  assert.equal((await request('state',host)).price,125000);
+  await step({ms:65000});
+  assert.equal((await request('state',host)).quoteStatus,'last');
+});
