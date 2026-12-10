@@ -21,7 +21,7 @@ const bitcoin = {symbol:'比特币（模拟）',price:600000}, matchDurationMs=6
 const makePlayer = (identity={}) => ({
   ...identity,
   token: randomBytes(24).toString('hex'), cash: capital, qty:0, entry:0,
-  fees:0, used:0, paused:false, busted:false, slots:null, active:0
+  fees:0, used:0, paused:false, busted:false, slots:null, active:0, signal:null
 });
 function value(p, price) {
   const exit = price * (1 - Math.sign(p.qty) * slip);
@@ -61,7 +61,6 @@ async function roomIdentity(req,rawName,seat) {
 function makePracticeBot() {
   return {...makePlayer({name:'急急机器人',guest:false}),bot:true,slots:[{type:'trend',threshold:.002,leverage:2}]};
 }
-const fallback=[{type:'hold',threshold:0,leverage:1}];
 function tick(room) {
   if (room.phase!=='live') return;
   const now=Date.now();
@@ -77,10 +76,11 @@ function tick(room) {
     p.used=0;
     const equity=value(p,room.price);
     if(p.qty && equity<=Math.abs(p.qty)*room.price*.08) {close(room,p,1,true);p.busted=true;}
-    if(p.busted||p.paused||room.history.length%5) continue;
-    const s=(p.slots||fallback)[p.active];
+    if(p.busted||p.paused||!p.slots||room.history.length%5) continue;
+    const s=p.slots[p.active];
     const change=room.price/room.history[Math.max(0,room.history.length-11)]-1;
     const side=s.type==='hold'||Math.abs(change)<=s.threshold?0:Math.sign(change)*(s.type==='trend'?1:-1);
+    p.signal={side,change};
     if(p.qty&&Math.sign(p.qty)!==side) {close(room,p);continue;}
     if(side) {
       const target=Math.max(0,equity)*s.leverage/(room.price*(1+slip+fee));
@@ -180,7 +180,7 @@ http.createServer(async(req,res)=>{
       p.slots=data.slots;
     } else if(data.action==='control' && r.phase==='live' && now<r.until && !p.busted) {
       if(data.control==='pause') p.paused=!p.paused;
-      else if(data.control==='switch' && p.slots && [0,1,2].includes(data.slot)) p.active=data.slot;
+      else if(data.control==='switch' && p.slots && [0,1,2].includes(data.slot)) {p.active=data.slot;p.signal=null;}
       else if(['half','flat'].includes(data.control)) {
         close(r,p,data.control==='half'?.5:1);
         if(!p.qty&&data.control==='flat')p.paused=true;
@@ -196,6 +196,7 @@ http.createServer(async(req,res)=>{
       phase:r.phase,seconds:Math.max(0,Math.ceil(((r.until||now)-now)/1000)),symbol:r.symbol||bitcoin.symbol,
       price:r.price,history:r.history?.slice(-120),value:value(p,r.price||0),qty:p.qty,
       fees:p.fees,active:p.active,paused:p.paused,busted:p.busted,loaded:!!p.slots,
+      strategy:p.slots?.[p.active]??null,signal:p.signal,
       standings, playerCount:r.players.length, capacity:roomCapacity, isHost:r.players[0]===p
     });
   }catch{return reply(res,500,{error:'服务器暂时无法处理请求'});}

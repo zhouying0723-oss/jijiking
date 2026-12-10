@@ -23,6 +23,7 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 .arena-card-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .arena-card h3 { font-size: clamp(18px, 3vw, 26px); margin: 0; }
 .arena-chip { color: #fff5e2; background: #63389b; }
+#inviteDraft { margin-top: 12px; color: #2c1050; font-family: inherit; }
 .arena-card p { font-size: 14px; color: #f1dfff; margin: 8px 0 12px; }
 .arena-actions { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
 .arena-card button, .arena-card select { display: inline-block; min-height: 44px; background: #efe0ff; color: #2c1050; border: 2px solid var(--ink); font-size: 14px; box-shadow: 0 2px var(--ink); }
@@ -120,17 +121,18 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 <section class="arena-card" id="arenaIntro" hidden>
   <div class="arena-card-top"><h3>召集对手</h3><span class="arena-chip">比特币 · 1 分钟</span></div>
   <p id="roomHint">邀请好友，或加个机器人。凑齐两位就能开打。</p>
-  <div class="arena-actions"><button id="invite" type="button" hidden>复制邀请链接</button><button id="botToggle" type="button" hidden>添加机器人</button><button id="startRoom" type="button" hidden>开始对局 <span aria-hidden="true">→</span></button></div>
+  <div class="arena-actions"><button id="invite" type="button" hidden>复制邀请文案</button><button id="botToggle" type="button" hidden>添加机器人</button><button id="startRoom" type="button" hidden>开始对局 <span aria-hidden="true">→</span></button></div>
+<textarea id="inviteDraft" aria-label="邀请文案，长按可以复制" rows="3" readonly hidden></textarea>
 </section>
 <section class="arena-card" id="loadout" hidden>
   <div class="arena-card-top"><h3>本局策略</h3><span class="arena-chip" id="loadoutState">未保存</span></div>
-  <p>等人的时候可以选策略。开局后锁定，没保存就保持空仓。</p>
+  <p>选择后自动启用；用默认组合请点「启用本局策略」。开局后锁定，未启用则空仓。</p>
   <div class="arena-picks"><label>主力<select id="mainPick"></select></label><label>替补一<select id="subOne"></select></label><label>替补二<select id="subTwo"></select></label></div>
-  <button id="ready" type="button">保存本局策略</button>
+  <button id="ready" type="button">启用本局策略</button>
 </section>
 <section class="arena-card arena-desk" id="battlePanel" hidden>
   <div class="arena-card-top"><h3>模拟行情</h3><strong id="market"></strong></div>
-  <div class="arena-equity"><span>账户净值 · 本局收益率</span><strong id="account" class="score">¥100,000.00</strong><small id="detail">初始虚拟本金</small></div>
+  <div class="arena-equity"><span>账户净值 · 本局收益率</span><strong id="account" class="score">¥100,000.00</strong><small id="detail">初始虚拟本金</small><small id="strategyDetail"></small></div>
   <canvas id="chart" width="780" height="240" aria-label="模拟价格走势图"></canvas>
   <div id="controls" class="arena-actions" hidden><label>策略 <select id="switcher"></select></label><button id="pause" type="button">暂停</button><button id="half" type="button">平一半</button><button id="flat" type="button">全部平仓</button></div>
 </section>
@@ -186,6 +188,7 @@ pickers.forEach((picker,i) => {
     selections[previous] = selections[i];
     selections[i] = selected;
     pickers[previous].value = selections[previous];
+    return saveLoadout();
   };
 });
 function parse() {
@@ -213,7 +216,7 @@ function draw() {
   data.forEach((p,i) => c[i?'lineTo':'moveTo'](12+(w-24)*i/Math.max(1,data.length-1),12+(h-24)*(high-p)/(high-low)));
   c.stroke();
 }
-let session, poll, busy=false, hasBot=false, botPending=false, startPending=false, roomState;
+let session, poll, busy=false, hasBot=false, botPending=false, startPending=false, roomState, loadoutJob=Promise.resolve(true), loadoutPending=0;
 const states={waiting:'等待开局',live:'对局中',done:'已结算'};
 const phaseOrder={waiting:0,live:1,done:2};
 const invited=new URL(location.href).searchParams.get('room');
@@ -225,6 +228,17 @@ async function call(action, extra={}) {
   if(!response.ok) throw Object.assign(Error(result.error),{status:response.status});
   return result;
 }
+function strategyStatus(r) {
+  if(!r.loaded) return '策略未启用 · 保持空仓';
+  if(r.busted) return '策略停止 · 已爆仓';
+  if(r.paused) return '策略已暂停';
+  if(!r.strategy) return '策略已启用';
+  if(r.strategy.type==='hold') return '空仓策略 · 不会自动下单';
+  const name=r.strategy.type==='trend'?'顺势':'反转';
+  const threshold=Number((r.strategy.threshold*100).toFixed(2))+'%';
+  const status=r.signal?.side===1?'做多信号':r.signal?.side===-1?'做空信号':'等信号';
+  return name+' · 阈值 '+threshold+' · '+status;
+}
 function render(r) {
   if(roomState&&phaseOrder[r.phase]<phaseOrder[roomState.phase]) return;
   roomState=r;
@@ -233,14 +247,15 @@ function render(r) {
   el('clock').hidden=waiting;
   el('arenaIntro').hidden=el('loadout').hidden=!waiting;
   el('battlePanel').hidden=waiting;
-  el('roomHint').textContent=r.isHost?'邀请好友，或加个机器人。凑齐两位就能开打。':'等房主开局，你可以先保存本局策略。';
-  el('loadoutState').textContent=r.loaded?'已保存':'未保存';
+  el('roomHint').textContent=r.isHost?'邀请好友，或加个机器人。凑齐两位就能开打。':'等房主开局，你可以先启用本局策略。';
+  el('loadoutState').textContent=loadoutPending?'正在启用…':r.loaded?'已启用':'未启用';
+  el('ready').disabled=loadoutPending>0;
   hasBot=r.standings.some(p=>p.bot);
   el('botToggle').hidden=r.phase!=='waiting'||!r.isHost;
   el('botToggle').textContent=hasBot?'移除机器人':'添加机器人';
   el('botToggle').disabled=botPending||(!hasBot&&r.playerCount>=r.capacity);
   el('phase').textContent=states[r.phase];
-  if(r.phase==='live'&&el('status').textContent.startsWith('策略已保存')) el('status').textContent='';
+  if(r.phase==='live'&&el('status').textContent.startsWith('策略已启用')) el('status').textContent='';
   el('clock').textContent=r.phase==='waiting'?'—':Math.floor(r.seconds/60)+':'+String(r.seconds%60).padStart(2,'0');
   el('roomInfo').textContent='房间码 '+session.code+' · '+r.playerCount+'/'+r.capacity+' 席'+(hasBot?' · 含 1 个机器人':'');
   el('startRoom').hidden=r.phase!=='waiting'||!r.isHost;
@@ -249,6 +264,7 @@ function render(r) {
   el('market').textContent=Number.isFinite(r.price) ? r.symbol+' · '+money(r.price) : '比特币（模拟）';
   el('account').textContent=money(r.value)+' · '+pct(r.value);
   el('detail').textContent=(r.busted?'已爆仓':r.qty ? (r.qty>0?'多仓 ':'空仓 ')+Math.abs(r.qty).toFixed(3):'空仓中')+' · 已付手续费 '+money(r.fees);
+  el('strategyDetail').textContent=strategyStatus(r);
   el('controls').hidden=r.phase!=='live';
   el('pause').textContent=r.paused?'继续':'暂停';
   el('pause').disabled=r.busted;
@@ -268,7 +284,7 @@ function render(r) {
     name.textContent=(p.name||(p.bot?'急急机器人':'游客'+p.number))+(p.own?'（你）':'');
     if(p.guest&&!p.own) name.textContent+=' · 游客';
     result.className='rank-result';
-    result.textContent=waiting?(p.bot?'机器人':p.host?'房主':p.ready?'策略已存':'已加入'):pct(p.value);
+    result.textContent=waiting?(p.bot?'机器人':(p.host?'房主 · ':'')+(p.ready?'已启用':'未启用')):pct(p.value);
     item.append(marker,name,result);
     return item;
   });
@@ -296,6 +312,7 @@ async function refresh() {
 }
 function enter() {
   roomState=null;game=null;draw();
+  loadoutJob=Promise.resolve(true);el('inviteDraft').hidden=true;
   el('arenaNav').hidden=false;el('arenaNav').textContent='当前房间';
   el('duel').disabled=el('join').disabled=true;
   el('status').textContent='';
@@ -407,6 +424,10 @@ el('startRoom').onclick=async()=>{
   startPending=true;el('startRoom').disabled=true;
   el('status').textContent='';
   try {
+    if(!await loadoutJob) {
+      el('status').textContent='策略没启用成功，请重试后再开局。';
+      return;
+    }
     const state=await command('start');
     if(state) render(state);
   } finally {
@@ -415,17 +436,44 @@ el('startRoom').onclick=async()=>{
   }
 };
 el('invite').onclick=async()=>{
-  const link=new URL(location.href);link.searchParams.set('room',session.code);
-  try{await navigator.clipboard.writeText(link.href);el('status').textContent='邀请链接已复制。';}
-  catch{el('status').textContent='请分享房间码 '+session.code;}
+  const link=new URL(location.href);link.search='';link.hash='';link.searchParams.set('room',session.code);
+  const inviteText=['来《急急短线王》打个 1 分钟快局！比特币模拟对战，不用真钱。','房间码：'+session.code,'点这里进房：'+link.href].join('\n');
+  const draft=el('inviteDraft');
+  try {
+    await navigator.clipboard.writeText(inviteText);
+    draft.hidden=true;
+    el('status').textContent='邀请文案已复制，直接发给好友吧。';
+  } catch {
+    draft.value=inviteText;draft.hidden=false;draft.focus();draft.select();
+    el('status').textContent='长按邀请文案，复制后发给好友。';
+  }
 };
-el('ready').onclick=async()=>{
-  try{
-    const strategies=parse();
-    const r=await command('loadout',{slots:selections.map(i=>strategies[i])});
-    if(r){render(r);el('status').textContent='策略已保存。开局前可随时更换。';}
-  }catch(error){el('status').textContent=error.message;}
-};
+function saveLoadout(){
+  let strategies;
+  try {strategies=parse();}
+  catch(error){
+    el('status').textContent=error.message;
+    return loadoutJob=loadoutJob.then(()=>false);
+  }
+  const selected=selections.map(i=>strategies[i]);
+  const room=session;
+  loadoutPending++;
+  if(roomState) render(roomState);
+  loadoutJob=loadoutJob.then(async()=>{
+    try {
+      if(!session||session!==room) return false;
+      const r=await command('loadout',{slots:selected});
+      if(!r) return false;
+      render(r);el('status').textContent='策略已启用。开局前可随时更换。';
+      return true;
+    } finally {
+      loadoutPending--;
+      if(roomState) render(roomState);
+    }
+  });
+  return loadoutJob;
+}
+el('ready').onclick=saveLoadout;
 async function control(control,slot){
   const r=await command('control',{control,slot});
   if(r)render(r);

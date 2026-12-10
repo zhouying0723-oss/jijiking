@@ -79,8 +79,10 @@ test('friend-room host can manage a bot and play a complete one-player match', a
     return elements.get(id);
   };
   element('code').value='hold 0 1\nhold 0 1\nhold 0 1';
+  let clipboardText;
   const context=vm.createContext({
     document:{getElementById:element,createElement:()=>({append(...items){this.children=items;}})}, location:{href:base}, URL,
+    navigator:{clipboard:{writeText:async value=>{clipboardText=value;}}},
     Option:class {}, setInterval(){return 1;}, clearInterval(){},
     sessionStorage:{getItem:key=>storage.get(key),setItem:(key,v)=>storage.set(key,v),removeItem:key=>storage.delete(key)},
     fetch:(path,options)=>fetch(new URL(path,base),options)
@@ -110,6 +112,10 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   assert.equal(element('startRoom').disabled,false);
   assert.equal(element('botToggle').textContent,'移除机器人');
   assert.equal(element('invite').hidden,false);
+  await element('invite').onclick();
+  assert.match(clipboardText,/来《急急短线王》打个 1 分钟快局/);
+  assert.match(clipboardText,new RegExp('房间码：'+host.code));
+  assert.ok(clipboardText.includes(base+'?room='+host.code));
   await request('addBot',host,409);
   await element('botToggle').onclick();
   assert.equal((await request('state',host)).playerCount,1);
@@ -148,8 +154,10 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   assert.equal(element('battlePanel').hidden,true);
   assert.equal(element('rank').children.length,2);
   await request('loadout',{...host,slots:[]},400);
-  await element('ready').onclick();
+  element('mainPick').value='1';
+  await element('mainPick').onchange();
   assert.equal((await request('state',host)).loaded,true);
+  assert.equal(element('loadoutState').textContent,'已启用');
   const waitingState=await request('state',host);
   await element('startRoom').onclick();
   state=await request('state',host);
@@ -161,12 +169,36 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   assert.equal(element('battlePanel').hidden,false);
   assert.equal(element('loadout').hidden,true);
   assert.equal(element('botToggle').hidden,true);
+  assert.match(element('strategyDetail').textContent,/空仓策略/);
   render(waitingState);
   assert.equal(element('arenaScreen').dataset.phase,'live');
   await request('loadout',{...host,slots:[]},409);
   await request('removeBot',host,409);
 
+  // Reproduce the exact strategies from the reported 1-minute match.
+  const trio=await request('create',{nickname:'策略二'});
+  const trend=await request('join',{code:trio.code,nickname:'策略一'});
+  const unsaved=await request('join',{code:trio.code,nickname:'未启用'});
+  await request('addBot',trio);
+  const s1={type:'trend',threshold:.002,leverage:2};
+  const s2={type:'reverse',threshold:.003,leverage:3};
+  const hold={type:'hold',threshold:0,leverage:1};
+  await request('loadout',{...trio,slots:[s2,s1,hold]});
+  await request('loadout',{...trend,slots:[s1,s2,hold]});
+  await request('start',trio);
   await advance(1000,19);
+  const reverseState=await request('state',trio);
+  const trendState=await request('state',trend);
+  const idleState=await request('state',unsaved);
+  assert.ok(reverseState.qty<0 && reverseState.fees>0);
+  assert.equal(reverseState.signal.side,-1);
+  assert.ok(trendState.qty>0 && trendState.fees>0);
+  assert.equal(trendState.signal.side,1);
+  assert.equal(trendState.value,trendState.standings.find(p=>p.bot).value);
+  assert.equal(idleState.loaded,false);
+  assert.equal(idleState.qty,0);
+  assert.equal(idleState.fees,0);
+  assert.equal(idleState.signal,null);
   state=await request('state',host);
   assert.equal(state.phase,'live');
   assert.equal(state.value,100000);
