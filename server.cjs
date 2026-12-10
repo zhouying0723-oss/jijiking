@@ -7,6 +7,8 @@ const publicAssets = new Map([
   ['/lobby.css', 'text/css; charset=utf-8'],
   ['/assets/hero.png', 'image/png'],
   ['/assets/hero-extended.png', 'image/png'],
+  ['/assets/flight-chart.png', 'image/png'],
+  ['/assets/flight-robot.png', 'image/png'],
   ['/assets/brand-bot.png', 'image/png'],
   ['/assets/duel.png', 'image/png'],
   ['/assets/friends.png', 'image/png'],
@@ -100,6 +102,15 @@ async function body(req) {
 }
 http.createServer(async(req,res)=>{
   const path=req.url.split('?')[0].replace(/^\/jijiking(?=\/|$)/,'');
+  if (req.method === 'GET' && /^\/assets\/avatars\/bot-(1(?:0[1-9]|[1-9][0-9])|200)\.png$/.test(path)) {
+    try {
+      const image = await require('node:fs/promises').readFile(__dirname + path);
+      res.writeHead(200, {'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400'});
+      return res.end(image);
+    } catch {
+      return reply(res, 404, {error: '头像不存在'});
+    }
+  }
   if (req.method === 'GET' && publicAssets.has(path)) {
     const {type, content} = publicAssets.get(path);
     res.writeHead(200, {'Content-Type': type});

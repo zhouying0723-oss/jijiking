@@ -1,4 +1,4 @@
-const { randomBytes, createHash, scrypt, timingSafeEqual } = require('node:crypto');
+const { randomBytes, randomInt, createHash, scrypt, timingSafeEqual } = require('node:crypto');
 const { mkdirSync, readFileSync, writeFileSync, renameSync } = require('node:fs');
 const { join } = require('node:path');
 const { promisify } = require('node:util');
@@ -23,6 +23,7 @@ function save(next) {
   db = next;
 }
 
+const profile = account => ({ username: account?.username ?? null, avatar: account?.avatar ?? null });
 const digest = token => createHash('sha256').update(token).digest('hex');
 let windowStart = 0;
 let attempts = 0;
@@ -33,7 +34,8 @@ module.exports = async function auth(req, res, path, body, reply) {
   const key = raw && digest(raw);
   const session = db.sessions.find(s => s.key === key && s.expires > now);
   if (path === '/api/auth/me' && req.method === 'GET') {
-    return reply(res, 200, { username: session?.username ?? null });
+    const account = session && db.accounts.find(a => a.username === session.username);
+    return reply(res, 200, profile(account));
   }
   if (req.method !== 'POST' || !['login', 'register', 'logout'].some(action => path === '/api/auth/' + action)) {
     return reply(res, 404, { error: '页面不存在' });
@@ -65,7 +67,7 @@ module.exports = async function auth(req, res, path, body, reply) {
   const hash = await derive(password, salt, 64);
   if (registering) {
     if (db.accounts.some(a => a.id === id)) return reply(res, 409, { error: '该用户名已被使用' });
-    account = { id, username, salt, hash: hash.toString('hex') };
+    account = { id, username, salt, hash: hash.toString('hex'), avatar: randomInt(101, 201) };
   } else if (!account || !timingSafeEqual(hash, Buffer.from(account.hash, 'hex'))) {
     return reply(res, 401, { error: '用户名或密码错误' });
   }
@@ -74,5 +76,5 @@ module.exports = async function auth(req, res, path, body, reply) {
   sessions.push({ key: digest(token), username: account.username, expires: now + lifetime * 1000 });
   save({ accounts: registering ? [...db.accounts, account] : db.accounts, sessions });
   res.setHeader('Set-Cookie', 'jijiking_account=' + token + '; Max-Age=' + lifetime + scope);
-  return reply(res, registering ? 201 : 200, { username: account.username });
+  return reply(res, registering ? 201 : 200, profile(account));
 };
