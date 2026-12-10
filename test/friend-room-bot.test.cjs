@@ -92,7 +92,7 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   const context=vm.createContext({
     document:{getElementById:element,createElement:()=>({style:{},append(...items){this.children=items;}})}, location:{href:base}, URL,
     navigator:{clipboard:{writeText:async value=>{clipboardText=value;}}},
-    Option:class {}, setInterval(){return 1;}, clearInterval(){},
+    Option:class {constructor(label,value){this.text=label;this.value=value;}}, setInterval(){return 1;}, clearInterval(){},
     sessionStorage:{getItem:key=>storage.get(key),setItem:(key,v)=>storage.set(key,v),removeItem:key=>storage.delete(key)},
     fetch:(path,options)=>fetch(new URL(path,base),options)
   });
@@ -163,7 +163,26 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   assert.equal(element('battlePanel').hidden,true);
   assert.equal(element('rank').children.length,2);
   await request('loadout',{...host,strategy:[]},400);
-  element('mainPick').value='1';
+  const catalog=state.presets;
+  assert.equal(catalog.length,10);
+  assert.equal(new Set(catalog.map(p=>p.name)).size,10);
+  assert.ok(catalog.every(p=>[2,4].includes([...p.name].length)));
+  assert.equal(state.presetId,'trend');
+  assert.equal(element('mainPick').children.length,11);
+  assert.equal(element('mainPick').children[0].text,'顺势');
+  assert.match(element('presetSummary').textContent,/跟着方向走/);
+  for(const p of catalog) {
+    element('mainPick').value=p.id;
+    await element('mainPick').onchange();
+    const applied=await request('state',host);
+    assert.equal(applied.presetId,p.id);
+    assert.equal(applied.strategyName,p.name);
+    assert.equal(applied.strategy.type,p.type);
+  }
+  await request('loadout',{...host,presetId:'unknown'},400);
+  await request('loadout',{...host,presetId:'trend',strategy:{type:'hold',threshold:0,leverage:1}},400);
+  element('mainPick').value='custom';
+  element('customPick').value='1';
   await element('mainPick').onchange();
   assert.equal((await request('state',host)).loaded,true);
   assert.equal(element('loadoutState').textContent,'已启用');
@@ -182,6 +201,7 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   render(waitingState);
   assert.equal(element('arenaScreen').dataset.phase,'live');
   await request('loadout',{...host,strategy:[]},409);
+  await request('loadout',{...host,presetId:'trend'},409);
   await request('removeBot',host,409);
 
   // Reproduce the exact strategies from the reported 1-minute match.
@@ -365,4 +385,32 @@ test('Gate opt-in shares one socket, rejects invalid trades and resumes only on 
   assert.equal((await request('state',host)).price,125000);
   await step({ms:65000});
   assert.equal((await request('state',host)).quoteStatus,'last');
+});
+
+test('each named preset uses its own trading signal logic', ()=>{
+  // Load the pure catalog and evaluator from the deployed single-file server.
+  const source=fs.readFileSync(resolve(__dirname,'../server.cjs'),'utf8');
+  const evaluator=vm.runInNewContext(source.slice(source.indexOf('const presets='),source.indexOf('const makePlayer'))+
+    '\n(id,history,position)=>strategySignal(presetById.get(id),history,position)');
+  const cases=[
+    ['trend',[100,100.4],1],
+    ['reverse',[100,100.4],-1],
+    ['hold',[100,100.4],0],
+    ['breakout',[100,100.01,100.02,100,100.01,100.02,100.05],1],
+    ['revert',[100,100,100,100,100,100.1],-1],
+    ['cross',[100,100,100,100,100,100,100,100.1],1],
+    ['streak',[100,100.01,100.02,100.05],1],
+    ['confirm',[100,100,100,100,100,100.01,100.04,100.05,100.08],1],
+    ['squeeze',[100,100.01,100.02,100,100.01,100.02,100.05],1],
+    ['pullback',[100,100,100,100.02,100.03,100.04,100.08,100.04,100.06],1],
+  ];
+  for(const [id,history,side] of cases)assert.equal(evaluator(id,history,0)?.side,side,id);
+  const wide=[100,101,100,100,100,100,101.1];
+  assert.equal(evaluator('breakout',wide,0).side,1);
+  assert.equal(evaluator('squeeze',wide,0).side,0);
+  assert.equal(evaluator('streak',[100,100.04,100.02,100.08],0).side,0);
+  assert.equal(evaluator('confirm',[100,100,100,100,100,100.4,100.35,100.30,100.25],0).side,0);
+  assert.equal(evaluator('pullback',[100,100,100,100,100,100,100.08,100.09,100.1],0).side,0);
+  assert.equal(evaluator('cross',[100,100,100,100,100.1,100.15,100.2,100.25],0).side,0);
+  assert.equal(evaluator('confirm',[100,100.04,100.08,100.09,100.11,100.14,100.2,null,100.3,100.5],0),null);
 });

@@ -104,11 +104,72 @@ async function refreshLiveQuote(now=Date.now()) {
       receivedAt-time<=quoteMaxAge&&(!liveQuote||time>=liveQuote.time))liveQuote={price,time,receivedAt};
   } catch {} finally {quotePending=false;}
 }
-const defaultStrategy={type:'trend',threshold:.002,leverage:2};
+const presets=[
+  {id:'trend',name:'顺势',description:'近 10 秒涨跌达到阈值，跟着方向走。',type:'trend',threshold:.002,leverage:2},
+  {id:'reverse',name:'反转',description:'近 10 秒急涨急跌达到阈值，反向跟进。',type:'reverse',threshold:.003,leverage:3},
+  {id:'hold',name:'空仓',description:'不自动下单，用空仓净值做对照。',type:'hold',threshold:0,leverage:1},
+  {id:'breakout',name:'破位',description:'冲过前 6 个报价的最高点或最低点才跟进。',type:'breakout',threshold:.00015,leverage:2},
+  {id:'revert',name:'回归',description:'价格偏离短均线时，博弈回到均线附近。',type:'revert',threshold:.00045,leverage:1.5},
+  {id:'cross',name:'双均交锋',description:'快慢均线交叉时进场，反向交叉或差距缩小时退出。',type:'cross',threshold:.00015,leverage:2},
+  {id:'streak',name:'三连追击',description:'连续 3 次报价同涨或同跌，且累计波幅达标才跟进。',type:'streak',threshold:.00025,leverage:2},
+  {id:'confirm',name:'双窗同向',description:'近 3 秒和近 8 秒同向、且波幅都达标才进场。',type:'confirm',threshold:.00025,leverage:1.5},
+  {id:'squeeze',name:'窄幅突围',description:'先横盘再突破才进场，不在宽幅震荡里追价。',type:'squeeze',threshold:.00015,leverage:2},
+  {id:'pullback',name:'回踩接力',description:'确认大方向，等反向回踩后重新朝原方向走再进场。',type:'pullback',threshold:.0003,leverage:2}
+];
+const presetById=new Map(presets.map(p=>[p.id,p]));
+const pickConfig=({type,threshold,leverage})=>({type,threshold,leverage});
+const defaultStrategy=pickConfig(presets[0]);
+const minimumSamples={hold:1,trend:2,reverse:2,streak:4,revert:6,squeeze:7,breakout:7,cross:8,confirm:9,pullback:9};
+const mean=values=>values.reduce((a,b)=>a+b,0)/values.length;
+function strategySignal(s,history,position=0) {
+  const tail=history.slice(-11);
+  const gap=tail.lastIndexOf(null);
+  const h=tail.slice(gap+1);
+  const p=h.at(-1), past=h.slice(0,-1);
+  const threshold=s.threshold;
+  const signal=(change, eligible=true)=>({change,side:eligible&&Math.abs(change)>threshold?Math.sign(change):0});
+  const neutral={side:0,change:0};
+  if(h.length<minimumSamples[s.type]) return null;
+  if(s.type==='hold') return neutral;
+  const change=p/h[0]-1;
+  if(s.type==='trend')return signal(change);
+  if(s.type==='reverse')return {change,side:Math.abs(change)>threshold?-Math.sign(change):0};
+  if(s.type==='streak'&&h.length>=4) {
+    const last=h.slice(-4);
+    const side=Math.sign(p/last[0]-1);
+    return signal(p/last[0]-1,last.slice(1).every((v,i)=>Math.sign(v-last[i])===side));
+  }
+  if(s.type==='revert'&&h.length>=6) return signal(1-p/mean(past.slice(-5)));
+  if((s.type==='squeeze'||s.type==='breakout')&&h.length>=7) {
+    const range=past.slice(-6), high=Math.max(...range), low=Math.min(...range);
+    if(s.type==='squeeze'&&high/low-1>0.0012) return neutral;
+    return signal(p>high?p/high-1:p<low?p/low-1:0);
+  }
+  if(s.type==='cross'&&h.length>=8) {
+    const delta=mean(h.slice(-3))/mean(h.slice(-7))-1;
+    const before=mean(past.slice(-3))/mean(past.slice(-7))-1;
+    const side=Math.sign(delta);
+    return signal(delta,Math.abs(before)<=threshold||Math.sign(before)!==side||Math.sign(position)===side);
+  }
+  if(s.type==='confirm'&&h.length>=9) {
+    const fast=p/h.at(-4)-1, slow=p/h.at(-9)-1;
+    return signal(fast,Math.sign(fast)===Math.sign(slow)&&Math.abs(slow)>threshold);
+  }
+  if(s.type==='pullback'&&h.length>=9) {
+    const earlier=h.at(-3)/h.at(-9)-1;
+    const pullback=h.at(-2)/h.at(-3)-1;
+    const rebound=p/h.at(-2)-1;
+    const side=Math.sign(earlier);
+    return signal(earlier,
+      (Math.sign(pullback)===-side&&Math.sign(rebound)===side&&Math.abs(pullback)>=threshold/3)||
+      (Math.sign(position)===side&&Math.sign(rebound)===side));
+  }
+  return neutral;
+}
 const makePlayer = (identity={}) => ({
   ...identity,
   token: randomBytes(24).toString('hex'), cash: capital, qty:0, entry:0,
-  fees:0, used:0, paused:false, busted:false, strategy:{...defaultStrategy}, signal:null
+  fees:0, used:0, paused:false, busted:false, strategy:{...defaultStrategy}, presetId:'trend', signal:null
 });
 function value(p, price) {
   const exit = price * (1 - Math.sign(p.qty) * slip);
@@ -191,11 +252,9 @@ function tick(room) {
     if(p.qty && equity<=Math.abs(p.qty)*room.price*.08) {close(room,p,1,true);p.busted=true;}
     if(p.busted||p.paused||room.history.length%5) continue;
     const s=p.strategy;
-    const prior=room.history.slice(-11).filter(Number.isFinite);
-    if(prior.length<2) continue;
-    const change=room.price/prior[0]-1;
-    const side=s.type==='hold'||Math.abs(change)<=s.threshold?0:Math.sign(change)*(s.type==='trend'?1:-1);
-    p.signal={side,change};
+    p.signal=strategySignal(s,room.history,p.qty);
+    if(!p.signal)continue;
+    const {side}=p.signal;
     if(p.qty&&Math.sign(p.qty)!==side) {close(room,p);continue;}
     if(side) {
       const target=Math.max(0,equity)*s.leverage/(room.price*(1+slip+fee));
@@ -303,9 +362,14 @@ http.createServer(async(req,res)=>{
       r.trades=new Map();r.tradeSequence=0;
     } else if(data.action==='loadout') {
       if(r.phase!=='waiting') return reply(res,409,{error:'对局已开打，本局策略已锁定'});
-      if(!validate(data.strategy)) return reply(res,400,{error:'每局只能配置一个有效策略'});
-      const {type,threshold,leverage}=data.strategy;
-      p.strategy={type,threshold,leverage};
+      if(data.presetId!==undefined) {
+        const preset=presetById.get(data.presetId);
+        if(!preset||data.strategy!==undefined) return reply(res,400,{error:'请选择一个有效的内置策略'});
+        p.strategy=pickConfig(preset);p.presetId=preset.id;
+      } else {
+        if(!validate(data.strategy)) return reply(res,400,{error:'每局只能配置一个有效策略'});
+        p.strategy=pickConfig(data.strategy);p.presetId=null;
+      }
     } else if(data.action==='control' && r.phase==='live' && now<r.until && !p.busted) {
       if(r.mode==='live'&&['half','flat'].includes(data.control)) {
         const quote=freshQuote(now);
@@ -334,7 +398,8 @@ http.createServer(async(req,res)=>{
       phase:r.phase,seconds:Math.max(0,Math.ceil(((r.until||now)-now)/1000)),symbol:r.symbol||(r.mode==='live'?quoteSymbol:bitcoin.symbol),
       price:r.price,history:r.history?.slice(-120),trades:r.trades?[...r.trades.values()]:[],value:value(p,r.price||0),qty:p.qty,
       fees:p.fees,paused:p.paused,busted:p.busted,loaded:!!p.strategy,
-      strategy:p.strategy,signal:p.signal,
+      strategy:p.strategy,presetId:p.presetId,strategyName:presetById.get(p.presetId)?.name??'自定义',
+      ...(r.phase==='waiting'?{presets}:{}),signal:p.signal,
       standings, playerCount:r.players.length, capacity:roomCapacity, isHost:r.players[0]===p
     });
   }catch{return reply(res,500,{error:'服务器暂时无法处理请求'});}
