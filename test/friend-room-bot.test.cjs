@@ -5,6 +5,9 @@ const net = require('node:net');
 const { test } = require('node:test');
 const { resolve } = require('node:path');
 const vm = require('node:vm');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 async function availablePort() {
   const socket = net.createServer();
@@ -17,6 +20,7 @@ async function availablePort() {
 
 test('friend-room host can manage a bot and play a complete one-player match', async t => {
   const port = await availablePort();
+  const authDir=fs.mkdtempSync(path.join(os.tmpdir(),'jijiking-auth-test-'));
   const child = spawn(process.execPath, ['-e', `
     let offset=0, tick;
     const now=Date.now.bind(Date);
@@ -33,10 +37,10 @@ test('friend-room host can manage a bot and play a complete one-player match', a
       process.send('advanced');
     });
   `, resolve(__dirname, '../server.cjs')], {
-    env:{...process.env,PORT:String(port),BIND_ADDRESS:'127.0.0.1'},
+    env:{...process.env,PORT:String(port),BIND_ADDRESS:'127.0.0.1',JIJIKING_AUTH_DIR:authDir},
     stdio:['ignore','ignore','inherit','ipc']
   });
-  t.after(() => child.kill());
+  t.after(() => {child.kill();fs.rmSync(authDir,{recursive:true,force:true});});
   const base = 'http://127.0.0.1:'+port+'/jijiking/';
   let page;
   for(let attempt=0;attempt<50;attempt++){
@@ -49,9 +53,9 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   assert.doesNotMatch(html, /id="solo"/);
   assert.equal((await fetch(base+'lobby.css')).status,200);
 
-  async function request(action,fields={},status=200) {
+  async function request(action,fields={},status=200,cookie='') {
     const response = await fetch(base+'api/room',{
-      method:'POST',headers:{'Content-Type':'application/json'},
+      method:'POST',headers:{'Content-Type':'application/json',Cookie:cookie},
       body:JSON.stringify({action,...fields})
     });
     assert.equal(response.status,status);
@@ -68,7 +72,7 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   const element=id=>{
     if(!elements.has(id)) elements.set(id,{
       value:'', style:{}, dataset:{}, classList:{toggle(){}}, addEventListener(){},
-      setAttribute(){}, removeAttribute(){}, replaceChildren(...items){this.children=items;},
+      setAttribute(){}, removeAttribute(){}, focus(){this.focused=true;}, replaceChildren(...items){this.children=items;},
       append(...items){this.children=items;},
       getContext(){return {clearRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){}};}
     });
@@ -82,6 +86,9 @@ test('friend-room host can manage a bot and play a complete one-player match', a
     fetch:(path,options)=>fetch(new URL(path,base),options)
   });
   vm.runInContext(html.match(/<script>([\s\S]*?)<\/script>/)[1],context);
+  await element('join').onclick();
+  assert.equal(element('guestNickname').focused,true);
+  element('guestNickname').value='布谷';
   await element('duel').onclick();
   const host=JSON.parse(storage.get('jijiking-room'));
   let state=await request('state',host);
@@ -89,6 +96,8 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   render(state);
   assert.equal(state.phase,'waiting');
   assert.equal(state.playerCount,1);
+  assert.equal(state.standings[0].name,'布谷');
+  assert.equal(state.symbol,'比特币（模拟）');
   assert.equal(element('botToggle').hidden,false);
   assert.equal(element('botToggle').textContent,'添加机器人');
   assert.equal(element('startRoom').disabled,true);
@@ -107,14 +116,25 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   assert.equal(element('startRoom').disabled,true);
 
   const shared=await request('create');
-  const guest=await request('join',{code:shared.code});
+  const guest=await request('join',{code:shared.code,nickname:'  小云朵  '});
+  const registered=await fetch(base+'api/auth/register',{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({username:'Friend_A',password:'A-local-test-password'})
+  });
+  assert.equal(registered.status,201);
+  const cookie=registered.headers.get('set-cookie').split(';')[0];
+  const signedIn=await request('join',{code:shared.code,nickname:'Not_Account',username:'Fake'},200,cookie);
+  const names=(await request('state',shared)).standings.map(p=>[p.name,p.guest]);
+  assert.ok(names.some(([name,guest])=>name==='小云朵'&&guest));
+  assert.ok(names.some(([name,guest])=>name==='Friend_A'&&!guest));
+  assert.ok(names.every(([name])=>name!=='Not_Account'&&name!=='Fake'));
+  assert.equal((await request('state',signedIn)).standings.find(p=>p.own).name,'Friend_A');
   await request('addBot',guest,403);
   await request('addBot',shared);
   await request('removeBot',guest,403);
   render(await request('state',guest));
   assert.equal(element('botToggle').hidden,true);
   assert.equal((await request('state',guest)).standings.filter(p=>p.bot).length,1);
-  await request('join',{code:shared.code});
   await request('join',{code:shared.code},409);
   await request('removeBot',shared);
   await request('join',{code:shared.code});
@@ -134,7 +154,9 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   await element('startRoom').onclick();
   state=await request('state',host);
   assert.equal(state.phase,'live');
-  assert.ok(state.seconds>=598 && state.seconds<=600);
+  assert.equal(state.symbol,'比特币（模拟）');
+  assert.equal(state.price,600000);
+  assert.ok(state.seconds>=58 && state.seconds<=60);
   assert.equal(element('clock').hidden,false);
   assert.equal(element('battlePanel').hidden,false);
   assert.equal(element('loadout').hidden,true);
@@ -148,12 +170,14 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   state=await request('state',host);
   assert.equal(state.phase,'live');
   assert.equal(state.value,100000);
-  assert.ok(state.seconds>540 && state.seconds<=600);
+  assert.ok(state.seconds>=38 && state.seconds<=41);
   assert.notEqual(state.standings.find(p=>p.bot).value,100000);
   assert.equal((await request('control',{...host,control:'pause'})).paused,true);
   assert.equal((await request('control',{...host,control:'switch',slot:2})).active,2);
   assert.equal((await request('control',{...host,control:'pause'})).paused,false);
-  await advance(601000,1);
+  await advance(39000,1);
+  assert.equal((await request('state',host)).phase,'live');
+  await advance(3000,1);
   state=await request('state',host);
   assert.equal(state.phase,'done');
   assert.equal(state.seconds,0);

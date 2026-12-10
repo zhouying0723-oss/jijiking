@@ -42,6 +42,7 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 .arena-rank-row { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 7px; border-radius: 10px; background: #432564; font-size: 14px; }
 .arena-rank-row.is-own { background: #55347e; box-shadow: inset 0 0 0 1px #d0a3ff; }
 .rank-marker { display: grid; place-items: center; border-radius: 8px; height: 27px; width: 27px; background: #210d36; color: var(--yellow); font-weight: 900; }
+.arena-rank-row strong { min-width: 0; overflow-wrap: anywhere; }
 .rank-result { color: #f0dbff; font-size: 12px; font-variant-numeric: tabular-nums; }
 .arena-status { margin: 10px 0 0; color: var(--yellow); min-height: 0; font-weight: 750; }
 .arena-status:empty { display: none; }
@@ -49,7 +50,7 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 @media(max-width:720px){ #gameLayout { grid-template-columns: minmax(0,1fr); } #rankScreen { margin-top: 0; } }
 @media(max-width:390px){ #arenaIntro #startRoom { margin-left: 0; flex: 1 0 100%; } }
 </style>
-<header><span class="brand"><img class="brand-bot" src="assets/brand-bot.png" alt=""> 急急短线王</span><nav class="topnav" aria-label="主导航"><button id="homeNav" aria-current="page">竞技大厅</button><button id="studioNav">策略工坊</button><button id="arenaNav" hidden>当前对局</button></nav><span class="tag">好友联机 · 合成行情</span><button id="navLogin" type="button">登录</button></header>
+<header><span class="brand"><img class="brand-bot" src="assets/brand-bot.png" alt=""> 急急短线王</span><nav class="topnav" aria-label="主导航"><button id="homeNav" aria-current="page">竞技大厅</button><button id="studioNav">策略工坊</button><button id="arenaNav" hidden>当前对局</button></nav><span class="tag">1 分钟 · 比特币模拟</span><button id="navLogin" type="button">登录</button></header>
 <main>
 <div id="homeScreen">
 <section class="hero lobby-hero">
@@ -101,6 +102,7 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 <span class="friend-divider" aria-hidden="true">或</span>
 <div class="friend-join">
 <input id="roomCode" aria-label="好友房间码" type="text" maxlength="8" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="输入好友房间码">
+<input id="guestNickname" type="text" maxlength="32" autocomplete="nickname" aria-label="房间昵称" placeholder="游客昵称（好友可见）">
 <button id="join" type="button">加入房间</button>
 </div>
 <p id="lobbyStatus" role="status"></p>
@@ -111,12 +113,12 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 <div class="grid" id="gameLayout" hidden>
 <div id="arenaScreen">
 <section class="arena-banner">
-  <div class="arena-head"><span id="phase" class="arena-phase">等待好友</span><strong class="clock" id="clock" hidden>10:00</strong></div>
+  <div class="arena-head"><span id="phase" class="arena-phase">等待好友</span><strong class="clock" id="clock" hidden>1:00</strong></div>
   <h2>好友对战</h2><p id="roomInfo"></p>
   <img class="arena-mascot" src="assets/flight-robot.png" alt="">
 </section>
 <section class="arena-card" id="arenaIntro" hidden>
-  <div class="arena-card-top"><h3>召集对手</h3><span class="arena-chip">2–4 席</span></div>
+  <div class="arena-card-top"><h3>召集对手</h3><span class="arena-chip">比特币 · 1 分钟</span></div>
   <p id="roomHint">邀请好友，或加个机器人。凑齐两位就能开打。</p>
   <div class="arena-actions"><button id="invite" type="button" hidden>复制邀请链接</button><button id="botToggle" type="button" hidden>添加机器人</button><button id="startRoom" type="button" hidden>开始对局 <span aria-hidden="true">→</span></button></div>
 </section>
@@ -145,7 +147,7 @@ hold 0 1</textarea>
 <p id="validation" class="muted" role="status"></p></section>
 <section class="arena-card" id="rankScreen"><div class="arena-card-top"><h3 id="rankTitle">房间阵容</h3><span class="arena-chip" id="rankTag">好友房</span></div><p id="rankNote"></p><ol class="arena-rank" id="rank"></ol></section>
 </div></div>
-<section class="card" id="rulesScreen" hidden><strong>本局模拟规则</strong><p>手续费 0.05%，滑点 0.04%，普通成交按每秒模拟流动性限额撮合。维持保证金率 8%，触发爆仓即强平并停止交易。终局用最后一笔模拟报价强制结算。上述参数及 1 主 2 替仅用于试玩。真实行情、公开排位积分、AI 生成和社区策略授权待接入。</p></section>
+<section class="card" id="rulesScreen" hidden><strong>本局模拟规则</strong><p>固定比特币模拟行情，每局 1 分钟，不涉及实盘交易。手续费 0.05%，滑点 0.04%，普通成交按每秒模拟流动性限额撮合。维持保证金率 8%，触发爆仓即强平并停止交易。终局用最后一笔模拟报价强制结算。上述参数及 1 主 2 替仅用于试玩。真实行情、公开排位积分、AI 生成和社区策略授权待接入。</p></section>
 </main>
 <footer class="site-footer"><span>© 2026 急急短线王</span><span>模拟交易 · 虚拟资金</span></footer>
 <script>
@@ -244,7 +246,7 @@ function render(r) {
   el('startRoom').hidden=r.phase!=='waiting'||!r.isHost;
   el('startRoom').disabled=startPending||r.playerCount<2;
   el('invite').hidden=r.phase!=='waiting';
-  el('market').textContent=r.symbol ? r.symbol+' · '+money(r.price) : '待揭晓';
+  el('market').textContent=Number.isFinite(r.price) ? r.symbol+' · '+money(r.price) : '比特币（模拟）';
   el('account').textContent=money(r.value)+' · '+pct(r.value);
   el('detail').textContent=(r.busted?'已爆仓':r.qty ? (r.qty>0?'多仓 ':'空仓 ')+Math.abs(r.qty).toFixed(3):'空仓中')+' · 已付手续费 '+money(r.fees);
   el('controls').hidden=r.phase!=='live';
@@ -263,7 +265,8 @@ function render(r) {
     const result=document.createElement('span');
     item.className='arena-rank-row'+(p.own?' is-own':'');
     marker.className='rank-marker'; marker.textContent=waiting?p.number:p.rank;
-    name.textContent=p.own?'你':p.bot?'急急机器人':'玩家 '+p.number;
+    name.textContent=(p.name||(p.bot?'急急机器人':'游客'+p.number))+(p.own?'（你）':'');
+    if(p.guest&&!p.own) name.textContent+=' · 游客';
     result.className='rank-result';
     result.textContent=waiting?(p.bot?'机器人':p.host?'房主':p.ready?'策略已存':'已加入'):pct(p.value);
     item.append(marker,name,result);
@@ -301,9 +304,16 @@ function enter() {
   clearInterval(poll);poll=setInterval(refresh,1000);refresh();
 }
 async function connect(action) {
+  await accountReady;
+  const nickname=el('guestNickname').value.trim();
+  if(action==='join'&&!accountName&&!nickname){
+    el('lobbyStatus').textContent='先填个昵称，好友就能认出你。';
+    el('guestNickname').focus();
+    return;
+  }
   el('duel').disabled=el('join').disabled=true;
   try{
-    session=await call(action,{code:el('roomCode').value.trim()});
+    session=await call(action,{code:el('roomCode').value.trim(),nickname});
     sessionStorage.setItem('jijiking-room',JSON.stringify(session));
     el('lobbyStatus').textContent='';
     enter();
@@ -331,6 +341,7 @@ async function accountRequest(action, data) {
 function showAccount({username, avatar}) {
   el('profileAvatar').src = username && avatar ? 'assets/avatars/bot-' + avatar + '.png' : 'assets/brand-bot.png';
   accountName = username;
+  el('guestNickname').hidden = Boolean(username);
   el('navLogin').textContent = username ? '退出登录' : '登录';
   el('navLogin').classList.toggle('nav-logout', Boolean(username));
   el('openLogin').hidden = Boolean(username);
@@ -376,7 +387,7 @@ el('loginForm').onsubmit = async event => {
     el('switchLogin').disabled = false;
   }
 };
-accountRequest('me').then(showAccount).catch(() => {});
+const accountReady=accountRequest('me').then(showAccount).catch(() => {});
 el('duel').onclick=()=>connect('create');
 el('join').onclick=()=>connect('join');
 el('botToggle').onclick=async()=>{

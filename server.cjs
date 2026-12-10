@@ -17,8 +17,9 @@ const publicAssets = new Map([
 const rooms = new Map();
 const roomCapacity = 4;
 const fee = .0005, slip = .0004, capital = 100000;
-const symbols = ['纸飞机科技','泡泡制造','比特币（模拟）'];
-const makePlayer = () => ({
+const bitcoin = {symbol:'比特币（模拟）',price:600000}, matchDurationMs=60000;
+const makePlayer = (identity={}) => ({
+  ...identity,
   token: randomBytes(24).toString('hex'), cash: capital, qty:0, entry:0,
   fees:0, used:0, paused:false, busted:false, slots:null, active:0
 });
@@ -48,8 +49,17 @@ function validate(slots) {
     s.threshold>=0 && s.threshold<=1 && Number.isFinite(s.leverage) &&
     s.leverage>=1 && s.leverage<=5);
 }
+async function roomIdentity(req,rawName,seat) {
+  // Use the same cookie validation as /api/auth/me, not a browser-supplied account name.
+  const profile=await auth({method:'GET',headers:req.headers},null,'/api/auth/me',null,(_res,_code,data)=>data);
+  if(profile.username) return {name:profile.username,guest:false};
+  const clean=typeof rawName==='string' ? rawName.normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu,'').trim() : '';
+  let name=Array.from(clean).slice(0,16).join('');
+  if(!name||name==='急急机器人') name='游客'+seat;
+  return {name,guest:true};
+}
 function makePracticeBot() {
-  return {...makePlayer(),bot:true,slots:[{type:'trend',threshold:.002,leverage:2}]};
+  return {...makePlayer({name:'急急机器人',guest:false}),bot:true,slots:[{type:'trend',threshold:.002,leverage:2}]};
 }
 const fallback=[{type:'hold',threshold:0,leverage:1}];
 function tick(room) {
@@ -130,16 +140,17 @@ http.createServer(async(req,res)=>{
       if(rooms.size>=200) return reply(res,503,{error:'房间已满，请稍后再试'});
       let code;
       do{code=randomBytes(4).toString('hex').toUpperCase();}while(rooms.has(code));
-      const p=makePlayer();
+      const p=makePlayer(await roomIdentity(req,data.nickname,1));
       rooms.set(code,{created:Date.now(),phase:'waiting',players:[p]});
       return reply(res,200,{code,token:p.token});
     }
     const r=rooms.get(String(data.code||'').toUpperCase());
     if(!r) return reply(res,404,{error:'房间不存在或已过期'});
     if(data.action==='join') {
+      const identity=await roomIdentity(req,data.nickname,r.players.length+1);
       if(r.players.length>=roomCapacity) return reply(res,409,{error:'房间已满（最多 4 人）'});
       if(r.phase!=='waiting') return reply(res,409,{error:'对局已经开始'});
-      const p=makePlayer();
+      const p=makePlayer(identity);
       r.players.push(p);
       return reply(res,200,{code:String(data.code).toUpperCase(),token:p.token});
     }
@@ -161,9 +172,8 @@ http.createServer(async(req,res)=>{
     } else if(data.action==='start') {
       if(p!==r.players[0]) return reply(res,403,{error:'只有房主可以开始对局'});
       if(r.phase!=='waiting'||r.players.length<2) return reply(res,409,{error:'至少需要 2 名参赛者，且房间尚未开局'});
-      const index=Math.floor(Math.random()*symbols.length);
-      r.symbol=symbols[index];r.price=[102,58,600000][index];
-      r.history=[r.price];r.liquidity=0;r.until=now+600000;r.phase='live';
+      r.symbol=bitcoin.symbol;r.price=bitcoin.price;
+      r.history=[r.price];r.liquidity=0;r.until=now+matchDurationMs;r.phase='live';
     } else if(data.action==='loadout') {
       if(r.phase!=='waiting') return reply(res,409,{error:'对局已开打，本局策略已锁定'});
       if(!validate(data.slots)) return reply(res,400,{error:'策略格式无效'});
@@ -177,13 +187,13 @@ http.createServer(async(req,res)=>{
       } else return reply(res,400,{error:'当前操作无效'});
     } else if(data.action!=='state') return reply(res,409,{error:'当前阶段无法执行此操作'});
     const standings=r.players.map((player,index)=>({
-      number:index+1, own:player===p, host:index===0, ready:!!player.slots, ...(player.bot ? {bot:true} : {}), value:value(player,r.price||0),
+      number:index+1, own:player===p, name:player.name, guest:player.guest, host:index===0, ready:!!player.slots, ...(player.bot ? {bot:true} : {}), value:value(player,r.price||0),
     })).sort((a,b)=>Math.round(b.value*100)-Math.round(a.value*100)||a.number-b.number);
     for(const player of standings) {
       player.rank=1+standings.filter(other=>Math.round(other.value*100)>Math.round(player.value*100)).length;
     }
     return reply(res,200,{
-      phase:r.phase,seconds:Math.max(0,Math.ceil(((r.until||now)-now)/1000)),symbol:r.symbol,
+      phase:r.phase,seconds:Math.max(0,Math.ceil(((r.until||now)-now)/1000)),symbol:r.symbol||bitcoin.symbol,
       price:r.price,history:r.history?.slice(-120),value:value(p,r.price||0),qty:p.qty,
       fees:p.fees,active:p.active,paused:p.paused,busted:p.busted,loaded:!!p.slots,
       standings, playerCount:r.players.length, capacity:roomCapacity, isHost:r.players[0]===p
