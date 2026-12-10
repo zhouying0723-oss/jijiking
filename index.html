@@ -31,13 +31,18 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 .arena-card button:focus-visible, .arena-card select:focus-visible { outline-color: var(--yellow); }
 #arenaIntro #startRoom { background: var(--yellow); margin-left: auto; }
 #arenaIntro #botToggle { background: #bcffd9; }
-.arena-picks { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 7px; margin-bottom: 10px; }
+.arena-picks { display: grid; grid-template-columns: minmax(0, 15rem); gap: 7px; margin-bottom: 10px; }
 .arena-picks label { display: grid; min-width: 0; gap: 4px; font-size: 13px; }
 .arena-picks select { width: 100%; min-width: 0; padding-inline: 5px; }
 .arena-equity { display: grid; gap: 2px; margin: 12px 0; padding: 8px 12px; border-radius: 11px; background: #492373; }
 .arena-equity span, .arena-equity small { font-size: 12px; color: #f1dfff; }
 .arena-equity strong { font-size: clamp(19px, 5vw, 31px); color: #bcffd9; font-variant-numeric: tabular-nums; }
 .arena-desk #market { font-size: 13px; text-align: right; }
+.trade-key,.trade-legend { display:flex; flex-wrap:wrap; align-items:center; gap:5px 12px; margin:8px 0; font-size:12px; color:#f2e1ff; }
+.trade-legend span { display:inline-flex; gap:5px; align-items:center; min-width:0; overflow-wrap:anywhere; }
+.trade-legend i { display:inline-block; width:11px; height:11px; flex:none; border-radius:50%; border:1px solid #1a092b; }
+.arena-desk #chart { cursor:crosshair; touch-action:manipulation; }
+.arena-desk #tradeDetail { background:#422464; padding:8px 10px; min-height:36px; border-radius:9px; }
 .arena-desk canvas { display: block; background: #201032; height: clamp(140px, 25vw, 205px); margin-bottom: 10px; }
 .arena-rank { display: grid; gap: 6px; list-style: none; padding: 0; margin: 0; }
 .arena-rank-row { display: grid; grid-template-columns: auto minmax(0,1fr) auto; gap: 8px; align-items: center; padding: 7px; border-radius: 10px; background: #432564; font-size: 14px; }
@@ -125,16 +130,19 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 <textarea id="inviteDraft" aria-label="邀请文案，长按可以复制" rows="3" readonly hidden></textarea>
 </section>
 <section class="arena-card" id="loadout" hidden>
-  <div class="arena-card-top"><h3>本局策略</h3><span class="arena-chip" id="loadoutState">未保存</span></div>
-  <p>选择后自动启用；用默认组合请点「启用本局策略」。开局后锁定，未启用则空仓。</p>
-  <div class="arena-picks"><label>主力<select id="mainPick"></select></label><label>替补一<select id="subOne"></select></label><label>替补二<select id="subTwo"></select></label></div>
-  <button id="ready" type="button">启用本局策略</button>
+  <div class="arena-card-top"><h3>本局策略</h3><span class="arena-chip" id="loadoutState">默认已启用</span></div>
+  <p>默认策略一（顺势 ×2），不用点启用。每局只带一个策略，开局前可换。</p>
+  <div class="arena-picks"><label>本局使用<select id="mainPick"></select></label></div>
+
 </section>
 <section class="arena-card arena-desk" id="battlePanel" hidden>
   <div class="arena-card-top"><h3>模拟行情</h3><strong id="market"></strong></div>
   <div class="arena-equity"><span>账户净值 · 本局收益率</span><strong id="account" class="score">¥100,000.00</strong><small id="detail">初始虚拟本金</small><small id="strategyDetail"></small></div>
-  <canvas id="chart" width="780" height="240" aria-label="模拟价格走势图"></canvas>
-  <div id="controls" class="arena-actions" hidden><label>策略 <select id="switcher"></select></label><button id="pause" type="button">暂停</button><button id="half" type="button">平一半</button><button id="flat" type="button">全部平仓</button></div>
+  <div class="trade-key"><span>▲ 买入</span><span>▼ 卖出</span><span>点箭头看成交详情</span></div>
+  <div id="tradeLegend" class="trade-legend" aria-label="玩家颜色图例"></div>
+  <canvas id="chart" width="780" height="270" tabindex="0" aria-label="模拟分时图及玩家成交点" aria-describedby="tradeDetail"></canvas>
+  <p class="trade-detail" id="tradeDetail" aria-live="polite">还没有成交。</p>
+  <div id="controls" class="arena-actions" hidden><button id="pause" type="button">暂停</button><button id="half" type="button">平一半</button><button id="flat" type="button">全部平仓</button></div>
 </section>
 <p class="status arena-status" id="status" role="status"></p>
 </div>
@@ -142,14 +150,14 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 <section class="card" id="studioScreen" hidden><h2>策略工坊</h2><p class="muted">关键词模板演示。填写「趋势」「反转」或「空仓」生成示例，再直接编辑下方策略代码。</p>
 <label for="idea">策略想法</label><input id="idea" type="text" value="趋势">
 <button id="generate">生成示例</button>
-<p id="syntax"><small>每个槽一行。语法为 类型 阈值 杠杆；类型支持 trend、reverse、hold。阈值写成小数，杠杆为 1–5。</small></p>
+<p id="syntax"><small>每个候选策略一行，每局只带一个。语法为 类型 阈值 杠杆；类型支持 trend、reverse、hold。阈值写成小数，杠杆为 1–5。</small></p>
 <label for="code">策略代码</label><textarea id="code" rows="4" aria-describedby="syntax" spellcheck="false">trend 0.002 2
 reverse 0.003 3
 hold 0 1</textarea>
 <p id="validation" class="muted" role="status"></p></section>
 <section class="arena-card" id="rankScreen"><div class="arena-card-top"><h3 id="rankTitle">房间阵容</h3><span class="arena-chip" id="rankTag">好友房</span></div><p id="rankNote"></p><ol class="arena-rank" id="rank"></ol></section>
 </div></div>
-<section class="card" id="rulesScreen" hidden><strong>本局模拟规则</strong><p>固定比特币模拟行情，每局 1 分钟，不涉及实盘交易。手续费 0.05%，滑点 0.04%，普通成交按每秒模拟流动性限额撮合。维持保证金率 8%，触发爆仓即强平并停止交易。终局用最后一笔模拟报价强制结算。上述参数及 1 主 2 替仅用于试玩。真实行情、公开排位积分、AI 生成和社区策略授权待接入。</p></section>
+<section class="card" id="rulesScreen" hidden><strong>本局模拟规则</strong><p>固定比特币模拟行情，每局 1 分钟，不涉及实盘交易。手续费 0.05%，滑点 0.04%，普通成交按每秒模拟流动性限额撮合。维持保证金率 8%，触发爆仓即强平并停止交易。终局用最后一笔模拟报价强制结算。每局仅可带一个策略，开局后锁定。真实行情、公开排位积分、AI 生成和社区策略授权待接入。</p></section>
 </main>
 <footer class="site-footer"><span>© 2026 急急短线王</span><span>模拟交易 · 虚拟资金</span></footer>
 <script>
@@ -158,7 +166,9 @@ const el = id => document.getElementById(id);
 const principal = 100000, fee = 0.0005, slip = 0.0004;
 const money = n => '¥' + n.toLocaleString('zh-CN',{minimumFractionDigits:2,maximumFractionDigits:2});
 const pct = n => ((n / principal - 1) * 100).toFixed(2) + '%';
-const slots = ['策略 1','策略 2','策略 3'];
+const slots = ['策略一','策略二','策略三'];
+const defaultCode='trend 0.002 2\nreverse 0.003 3\nhold 0 1';
+const tradeColors=['#ffe358','#51e6ff','#ff85c6','#b8abff'];
 let game, timer;
 function showScreen(screen) {
   const arena = screen === 'arena', studio = screen === 'studio';
@@ -179,18 +189,9 @@ function options(select, labels, selected) {
   select.replaceChildren(...labels.map((label,i) => new Option(label, i)));
   select.value = selected;
 }
-const pickers = ['mainPick','subOne','subTwo'].map(el);
-const selections = [0,1,2];
-pickers.forEach((picker,i) => {
-  options(picker,slots,i);
-  picker.onchange = () => {
-    const selected = Number(picker.value), previous = selections.indexOf(selected);
-    selections[previous] = selections[i];
-    selections[i] = selected;
-    pickers[previous].value = selections[previous];
-    return saveLoadout();
-  };
-});
+const picker=el('mainPick');
+options(picker,slots,0);
+picker.onchange=()=>saveLoadout();
 function parse() {
   const lines = el('code').value.trim().split(/\n/);
   if (lines.length !== 3) throw Error('请填写三行策略代码。');
@@ -204,18 +205,73 @@ function parse() {
     return {type, threshold:+threshold, leverage:+leverage};
   });
 }
+let chartTargets=[], selectedTrade=null, lastTradeDescription='';
 function draw() {
-  const canvas = el('chart'), c = canvas.getContext('2d'), {width:w,height:h} = canvas;
+  const canvas=el('chart'), c=canvas.getContext('2d');
+  const w=canvas.width,h=canvas.height;
   c.clearRect(0,0,w,h);
+  chartTargets=[];
   c.lineWidth=1;
   c.strokeStyle='#ffffff26';
-  for (let y=30;y<h;y+=45) {c.beginPath();c.moveTo(12,y);c.lineTo(w-12,y);c.stroke();}
-  if (!game) return;
-  const data = game.history, low = Math.min(...data)*.998, high = Math.max(...data)*1.002;
+  for(let y=35;y<h;y+=45){c.beginPath();c.moveTo(12,y);c.lineTo(w-12,y);c.stroke();}
+  if(!game) return;
+  c.font='13px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillStyle='#eddefb';
+  for(const sec of [0,15,30,45,60])c.fillText(sec+'秒',24+(w-48)*sec/60,h-11);
+  const data=game.history, prices=data.concat(game.trades.map(t=>t.price));
+  const low=Math.min(...prices)*.998,high=Math.max(...prices)*1.002;
+  const xAt=i=>24+(w-48)*i/60, yAt=p=>34+(h-68)*(high-p)/(high-low);
   c.strokeStyle='#baffbf';c.lineWidth=4;c.beginPath();
-  data.forEach((p,i) => c[i?'lineTo':'moveTo'](12+(w-24)*i/Math.max(1,data.length-1),12+(h-24)*(high-p)/(high-low)));
+  data.forEach((p,i)=>c[i?'lineTo':'moveTo'](xAt(i),yAt(p)));
   c.stroke();
+  const grouped=new Map();
+  for(const trade of game.trades) {
+    const key=trade.tick+':'+trade.side;
+    const stack=grouped.get(key)||[];
+    stack.push(trade);
+    grouped.set(key,stack);
+  }
+  for(const stack of grouped.values()) stack.forEach((trade,index)=>{
+    const bx=xAt(trade.tick), by=yAt(trade.price);
+    const dir=trade.side==='buy'?1:-1;
+    const x=Math.max(13,Math.min(w-13,bx+(index-(stack.length-1)/2)*19));
+    const y=Math.max(13,Math.min(h-13,by+dir*(16+Math.floor(index/3)*14)));
+    const active=trade.id===selectedTrade;
+    const color=tradeColors[trade.player-1]||'#ffffff';
+    c.beginPath();c.strokeStyle=color;c.lineWidth=active?2.5:1;
+    c.moveTo(bx,by);c.lineTo(x,y);c.stroke();
+    c.beginPath();c.moveTo(x,y-dir*10);c.lineTo(x-10,y+dir*7);c.lineTo(x+10,y+dir*7);c.closePath();
+    c.fillStyle=color;c.fill();c.strokeStyle=active?'#fff':'#211232';c.lineWidth=active?3:1.5;c.stroke();
+    c.font='bold 9px system-ui';c.textAlign='center';c.textBaseline='middle';c.fillStyle='#201032';
+    c.fillText(String(trade.player),x,y+dir*2);
+    chartTargets.push({trade,x,y});
+  });
+  const current=game.trades.find(t=>t.id===selectedTrade);
+  const description=current?tradeDescription(current):game.trades.length?'点图上的箭头查看该笔成交及仓位。':'还没有成交。';
+  if(description!==lastTradeDescription){el('tradeDetail').textContent=description;lastTradeDescription=description;}
 }
+function tradeDescription(t) {
+  const person=game.standings.find(p=>p.number===t.player);
+  const size=q=>Math.abs(q).toFixed(4)+' BTC';
+  const position=t.position?(t.position>0?'多仓 ':'空仓 ')+size(t.position):'空仓';
+  const action=(t.side==='buy'?'买入':'卖出')+(t.closing?'平仓':'开仓');
+  return (person?.name||'席位 '+t.player)+' · '+t.second+' 秒 · '+action+' '+size(t.quantity)
+    +' · '+money(t.price)+' · 成交后 '+position+' · 策略杠杆 ×'+t.leverage;
+}
+function selectTrade(t){selectedTrade=t.id;draw();}
+el('chart').addEventListener('click',e=>{
+  const target=el('chart'),rect=target.getBoundingClientRect();
+  if(!rect.width||!rect.height)return;
+  const x=(e.clientX-rect.left)*target.width/rect.width,y=(e.clientY-rect.top)*target.height/rect.height;
+  const nearest=chartTargets.map(m=>({m,d:Math.hypot((x-m.x)*rect.width/target.width,(y-m.y)*rect.height/target.height)}))
+    .filter(x=>x.d<=18).sort((a,b)=>a.d-b.d)[0];
+  if(nearest) selectTrade(nearest.m.trade);
+});
+el('chart').addEventListener('keydown',e=>{
+  if(!game?.trades.length||!['ArrowLeft','ArrowRight'].includes(e.key))return;
+  e.preventDefault();
+  const i=game.trades.findIndex(t=>t.id===selectedTrade),last=game.trades.length-1;
+  selectTrade(game.trades[i<0?(e.key==='ArrowLeft'?last:0):Math.max(0,Math.min(last,i+(e.key==='ArrowRight'?1:-1)))]);
+});
 let session, poll, busy=false, hasBot=false, botPending=false, startPending=false, roomState, loadoutJob=Promise.resolve(true), loadoutPending=0;
 const states={waiting:'等待开局',live:'对局中',done:'已结算'};
 const phaseOrder={waiting:0,live:1,done:2};
@@ -249,7 +305,6 @@ function render(r) {
   el('battlePanel').hidden=waiting;
   el('roomHint').textContent=r.isHost?'邀请好友，或加个机器人。凑齐两位就能开打。':'等房主开局，你可以先启用本局策略。';
   el('loadoutState').textContent=loadoutPending?'正在启用…':r.loaded?'已启用':'未启用';
-  el('ready').disabled=loadoutPending>0;
   hasBot=r.standings.some(p=>p.bot);
   el('botToggle').hidden=r.phase!=='waiting'||!r.isHost;
   el('botToggle').textContent=hasBot?'移除机器人':'添加机器人';
@@ -268,7 +323,6 @@ function render(r) {
   el('controls').hidden=r.phase!=='live';
   el('pause').textContent=r.paused?'继续':'暂停';
   el('pause').disabled=r.busted;
-  el('switcher').disabled=!r.loaded||r.busted;
   el('half').disabled=el('flat').disabled=!r.qty||r.busted;
   for(const id of ['code','idea','generate']) el(id).disabled=r.phase==='live';
   el('rankTitle').textContent=waiting?'房间阵容':r.phase==='done'?'最终排名':'实时排名';
@@ -289,7 +343,17 @@ function render(r) {
     return item;
   });
   el('rank').replaceChildren(...rows);
-  if(r.history){game={history:r.history};draw();}
+  if(r.history){
+    const ordered=[...r.standings].sort((a,b)=>a.number-b.number);
+    const legend=ordered.map(p=>{
+      const label=document.createElement('span'),dot=document.createElement('i'),name=document.createElement('b');
+      dot.style.backgroundColor=tradeColors[p.number-1];
+      name.textContent=p.number+' '+(p.name||(p.bot?'急急机器人':'游客'+p.number))+(p.own?'（你）':'');
+      label.append(dot,name);return label;
+    });
+    el('tradeLegend').replaceChildren(...legend);
+    game={history:r.history,trades:r.trades??[],standings:ordered};draw();
+  }
   if(r.phase==='done') {
     const rank=r.standings.find(p=>p.own).rank;
     el('status').textContent='已按模拟平仓价值结算 · 第 '+rank+' 名';
@@ -311,12 +375,15 @@ async function refresh() {
   }finally{busy=false;}
 }
 function enter() {
-  roomState=null;game=null;draw();
+  roomState=null;game=null;selectedTrade=null;lastTradeDescription='';draw();
   loadoutJob=Promise.resolve(true);el('inviteDraft').hidden=true;
+  let previous;
+  try {previous=JSON.parse(sessionStorage.getItem('jijiking-choice'));} catch {}
+  picker.value=previous?.room===session.code?previous.index:0;
+  if(previous?.room===session.code) el('code').value=previous.code;
   el('arenaNav').hidden=false;el('arenaNav').textContent='当前房间';
   el('duel').disabled=el('join').disabled=true;
   el('status').textContent='';
-  options(el('switcher'),['主力','替补一','替补二'],0);
   showScreen('arena');
   clearInterval(poll);poll=setInterval(refresh,1000);refresh();
 }
@@ -334,6 +401,7 @@ async function connect(action) {
     sessionStorage.setItem('jijiking-room',JSON.stringify(session));
     el('lobbyStatus').textContent='';
     enter();
+    if(el('code').value.trim()!==defaultCode||Number(picker.value)!==0) await saveLoadout();
   }catch(error){
     el('lobbyStatus').textContent=error.message;
     el('duel').disabled=el('join').disabled=false;
@@ -455,15 +523,16 @@ function saveLoadout(){
     el('status').textContent=error.message;
     return loadoutJob=loadoutJob.then(()=>false);
   }
-  const selected=selections.map(i=>strategies[i]);
+  const index=Number(picker.value), selected=strategies[index], choiceCode=el('code').value;
   const room=session;
   loadoutPending++;
   if(roomState) render(roomState);
   loadoutJob=loadoutJob.then(async()=>{
     try {
       if(!session||session!==room) return false;
-      const r=await command('loadout',{slots:selected});
+      const r=await command('loadout',{strategy:selected});
       if(!r) return false;
+      if(session===room) sessionStorage.setItem('jijiking-choice',JSON.stringify({room:room.code,index,code:choiceCode}));
       render(r);el('status').textContent='策略已启用。开局前可随时更换。';
       return true;
     } finally {
@@ -473,21 +542,21 @@ function saveLoadout(){
   });
   return loadoutJob;
 }
-el('ready').onclick=saveLoadout;
-async function control(control,slot){
-  const r=await command('control',{control,slot});
+el('code').onchange=()=>{if(roomState?.phase==='waiting')return saveLoadout();};
+async function control(control){
+  const r=await command('control',{control});
   if(r)render(r);
 }
 el('pause').onclick=()=>control('pause');
 el('half').onclick=()=>control('half');
 el('flat').onclick=()=>control('flat');
-el('switcher').onchange=()=>control('switch',Number(el('switcher').value));
 el('generate').onclick=()=>{
   const idea=el('idea').value;
   const line=idea.includes('空仓')?'hold 0 1':idea.includes('反转')?'reverse 0.003 2':idea.includes('趋势')?'trend 0.002 2':'';
   if(!line){el('validation').textContent='请输入「趋势」「反转」或「空仓」。';return;}
   el('code').value=[line,'reverse 0.005 1','hold 0 1'].join('\n');
   el('validation').textContent='已生成关键词示例。';
+  if(roomState?.phase==='waiting')return saveLoadout();
 };
 if(session)enter();else draw();
 </script>

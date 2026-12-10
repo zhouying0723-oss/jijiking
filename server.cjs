@@ -18,10 +18,11 @@ const rooms = new Map();
 const roomCapacity = 4;
 const fee = .0005, slip = .0004, capital = 100000;
 const bitcoin = {symbol:'比特币（模拟）',price:600000}, matchDurationMs=60000;
+const defaultStrategy={type:'trend',threshold:.002,leverage:2};
 const makePlayer = (identity={}) => ({
   ...identity,
   token: randomBytes(24).toString('hex'), cash: capital, qty:0, entry:0,
-  fees:0, used:0, paused:false, busted:false, slots:null, active:0, signal:null
+  fees:0, used:0, paused:false, busted:false, strategy:{...defaultStrategy}, signal:null
 });
 function value(p, price) {
   const exit = price * (1 - Math.sign(p.qty) * slip);
@@ -41,13 +42,26 @@ function fill(room,p,direction,amount,closing,forced=false) {
   p.cash-=cost;
   p.fees+=cost;
   p.used+=quantity;
+  const trade={
+    player:room.players.indexOf(p)+1, tick:room.history.length-1,
+    second:Math.min(matchDurationMs/1000,Math.max(0,Math.floor((Date.now()-room.startedAt)/1000))),
+    side:direction>0?'buy':'sell', closing, forced, price, quantity, position:p.qty,
+    leverage:p.strategy.leverage
+  };
+  const key=[trade.tick,trade.player,trade.side,closing,forced,trade.leverage].join(':');
+  const existing=room.trades.get(key);
+  if(existing) {
+    existing.quantity+=quantity;
+    existing.position=p.qty;
+  } else {
+    room.trades.set(key,{...trade,id:++room.tradeSequence});
+  }
 }
 const close=(r,p,part=1,forced=false)=>fill(r,p,-Math.sign(p.qty),Math.abs(p.qty)*part,true,forced);
-function validate(slots) {
-  return Array.isArray(slots) && slots.length===3 && slots.every(s=>s &&
-    ['trend','reverse','hold'].includes(s.type) && Number.isFinite(s.threshold) &&
-    s.threshold>=0 && s.threshold<=1 && Number.isFinite(s.leverage) &&
-    s.leverage>=1 && s.leverage<=5);
+function validate(s) {
+  return s&&!Array.isArray(s)&&['trend','reverse','hold'].includes(s.type)&&
+    Number.isFinite(s.threshold)&&s.threshold>=0&&s.threshold<=1&&
+    Number.isFinite(s.leverage)&&s.leverage>=1&&s.leverage<=5;
 }
 async function roomIdentity(req,rawName,seat) {
   // Use the same cookie validation as /api/auth/me, not a browser-supplied account name.
@@ -59,7 +73,7 @@ async function roomIdentity(req,rawName,seat) {
   return {name,guest:true};
 }
 function makePracticeBot() {
-  return {...makePlayer({name:'急急机器人',guest:false}),bot:true,slots:[{type:'trend',threshold:.002,leverage:2}]};
+  return {...makePlayer({name:'急急机器人',guest:false}),bot:true};
 }
 function tick(room) {
   if (room.phase!=='live') return;
@@ -76,8 +90,8 @@ function tick(room) {
     p.used=0;
     const equity=value(p,room.price);
     if(p.qty && equity<=Math.abs(p.qty)*room.price*.08) {close(room,p,1,true);p.busted=true;}
-    if(p.busted||p.paused||!p.slots||room.history.length%5) continue;
-    const s=p.slots[p.active];
+    if(p.busted||p.paused||room.history.length%5) continue;
+    const s=p.strategy;
     const change=room.price/room.history[Math.max(0,room.history.length-11)]-1;
     const side=s.type==='hold'||Math.abs(change)<=s.threshold?0:Math.sign(change)*(s.type==='trend'?1:-1);
     p.signal={side,change};
@@ -173,30 +187,31 @@ http.createServer(async(req,res)=>{
       if(p!==r.players[0]) return reply(res,403,{error:'只有房主可以开始对局'});
       if(r.phase!=='waiting'||r.players.length<2) return reply(res,409,{error:'至少需要 2 名参赛者，且房间尚未开局'});
       r.symbol=bitcoin.symbol;r.price=bitcoin.price;
-      r.history=[r.price];r.liquidity=0;r.until=now+matchDurationMs;r.phase='live';
+      r.history=[r.price];r.liquidity=0;r.startedAt=now;r.until=now+matchDurationMs;r.phase='live';
+      r.trades=new Map();r.tradeSequence=0;
     } else if(data.action==='loadout') {
       if(r.phase!=='waiting') return reply(res,409,{error:'对局已开打，本局策略已锁定'});
-      if(!validate(data.slots)) return reply(res,400,{error:'策略格式无效'});
-      p.slots=data.slots;
+      if(!validate(data.strategy)) return reply(res,400,{error:'每局只能配置一个有效策略'});
+      const {type,threshold,leverage}=data.strategy;
+      p.strategy={type,threshold,leverage};
     } else if(data.action==='control' && r.phase==='live' && now<r.until && !p.busted) {
       if(data.control==='pause') p.paused=!p.paused;
-      else if(data.control==='switch' && p.slots && [0,1,2].includes(data.slot)) {p.active=data.slot;p.signal=null;}
       else if(['half','flat'].includes(data.control)) {
         close(r,p,data.control==='half'?.5:1);
         if(!p.qty&&data.control==='flat')p.paused=true;
       } else return reply(res,400,{error:'当前操作无效'});
     } else if(data.action!=='state') return reply(res,409,{error:'当前阶段无法执行此操作'});
     const standings=r.players.map((player,index)=>({
-      number:index+1, own:player===p, name:player.name, guest:player.guest, host:index===0, ready:!!player.slots, ...(player.bot ? {bot:true} : {}), value:value(player,r.price||0),
+      number:index+1, own:player===p, name:player.name, guest:player.guest, host:index===0, ready:!!player.strategy, ...(player.bot ? {bot:true} : {}), value:value(player,r.price||0),
     })).sort((a,b)=>Math.round(b.value*100)-Math.round(a.value*100)||a.number-b.number);
     for(const player of standings) {
       player.rank=1+standings.filter(other=>Math.round(other.value*100)>Math.round(player.value*100)).length;
     }
     return reply(res,200,{
       phase:r.phase,seconds:Math.max(0,Math.ceil(((r.until||now)-now)/1000)),symbol:r.symbol||bitcoin.symbol,
-      price:r.price,history:r.history?.slice(-120),value:value(p,r.price||0),qty:p.qty,
-      fees:p.fees,active:p.active,paused:p.paused,busted:p.busted,loaded:!!p.slots,
-      strategy:p.slots?.[p.active]??null,signal:p.signal,
+      price:r.price,history:r.history?.slice(-120),trades:r.trades?[...r.trades.values()]:[],value:value(p,r.price||0),qty:p.qty,
+      fees:p.fees,paused:p.paused,busted:p.busted,loaded:!!p.strategy,
+      strategy:p.strategy,signal:p.signal,
       standings, playerCount:r.players.length, capacity:roomCapacity, isHost:r.players[0]===p
     });
   }catch{return reply(res,500,{error:'服务器暂时无法处理请求'});}

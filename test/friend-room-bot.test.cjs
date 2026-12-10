@@ -71,17 +71,18 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   const elements=new Map(), storage=new Map();
   const element=id=>{
     if(!elements.has(id)) elements.set(id,{
-      value:'', style:{}, dataset:{}, classList:{toggle(){}}, addEventListener(){},
+      value:'', style:{}, dataset:{}, listeners:{}, width:780,height:270, classList:{toggle(){}}, addEventListener(type,handler){this.listeners[type]=handler;},
       setAttribute(){}, removeAttribute(){}, focus(){this.focused=true;}, replaceChildren(...items){this.children=items;},
       append(...items){this.children=items;},
-      getContext(){return {clearRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){}};}
+      getContext(){return {clearRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){},fillText(){},stroke(){}};}
+      ,getBoundingClientRect(){return {left:0,top:0,width:390,height:135};}
     });
     return elements.get(id);
   };
   element('code').value='hold 0 1\nhold 0 1\nhold 0 1';
   let clipboardText;
   const context=vm.createContext({
-    document:{getElementById:element,createElement:()=>({append(...items){this.children=items;}})}, location:{href:base}, URL,
+    document:{getElementById:element,createElement:()=>({style:{},append(...items){this.children=items;}})}, location:{href:base}, URL,
     navigator:{clipboard:{writeText:async value=>{clipboardText=value;}}},
     Option:class {}, setInterval(){return 1;}, clearInterval(){},
     sessionStorage:{getItem:key=>storage.get(key),setItem:(key,v)=>storage.set(key,v),removeItem:key=>storage.delete(key)},
@@ -153,7 +154,7 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   assert.equal(element('clock').hidden,true);
   assert.equal(element('battlePanel').hidden,true);
   assert.equal(element('rank').children.length,2);
-  await request('loadout',{...host,slots:[]},400);
+  await request('loadout',{...host,strategy:[]},400);
   element('mainPick').value='1';
   await element('mainPick').onchange();
   assert.equal((await request('state',host)).loaded,true);
@@ -172,7 +173,7 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   assert.match(element('strategyDetail').textContent,/空仓策略/);
   render(waitingState);
   assert.equal(element('arenaScreen').dataset.phase,'live');
-  await request('loadout',{...host,slots:[]},409);
+  await request('loadout',{...host,strategy:[]},409);
   await request('removeBot',host,409);
 
   // Reproduce the exact strategies from the reported 1-minute match.
@@ -182,9 +183,9 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   await request('addBot',trio);
   const s1={type:'trend',threshold:.002,leverage:2};
   const s2={type:'reverse',threshold:.003,leverage:3};
-  const hold={type:'hold',threshold:0,leverage:1};
-  await request('loadout',{...trio,slots:[s2,s1,hold]});
-  await request('loadout',{...trend,slots:[s1,s2,hold]});
+  await request('loadout',{...trio,strategy:[s2,s1]},400);
+  await request('loadout',{...trio,strategy:s2});
+  await request('loadout',{...trend,strategy:s1});
   await request('start',trio);
   await advance(1000,19);
   const reverseState=await request('state',trio);
@@ -195,17 +196,30 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   assert.ok(trendState.qty>0 && trendState.fees>0);
   assert.equal(trendState.signal.side,1);
   assert.equal(trendState.value,trendState.standings.find(p=>p.bot).value);
-  assert.equal(idleState.loaded,false);
-  assert.equal(idleState.qty,0);
-  assert.equal(idleState.fees,0);
-  assert.equal(idleState.signal,null);
+  assert.equal(idleState.loaded,true);
+  assert.deepEqual(idleState.strategy,s1);
+  assert.ok(idleState.qty>0);
+  assert.equal(idleState.value,trendState.value);
+  assert.equal(idleState.signal.side,1);
+  assert.deepEqual(trendState.trades,reverseState.trades);
+  const openSell=trendState.trades.find(p=>p.player===1&&p.side==='sell');
+  const openBuy=trendState.trades.find(p=>p.player===2&&p.side==='buy');
+  assert.equal(openSell.leverage,3);
+  assert.ok(openSell.position<0&&openSell.quantity>0&&openSell.price>0);
+  assert.ok(openBuy.position>0&&openBuy.leverage===2);
+  assert.equal(new Set(trendState.trades.map(p=>p.player)).size,4);
+  render(trendState);
+  assert.equal(element('tradeLegend').children.length,4);
+  const marker=vm.runInContext('chartTargets.find(x=>x.trade.player===1)',context);
+  element('chart').listeners.click({clientX:marker.x/2,clientY:marker.y/2});
+  assert.match(element('tradeDetail').textContent,/策略二.*卖出开仓.*空仓.*杠杆 ×3/);
   state=await request('state',host);
   assert.equal(state.phase,'live');
   assert.equal(state.value,100000);
   assert.ok(state.seconds>=38 && state.seconds<=41);
   assert.notEqual(state.standings.find(p=>p.bot).value,100000);
   assert.equal((await request('control',{...host,control:'pause'})).paused,true);
-  assert.equal((await request('control',{...host,control:'switch',slot:2})).active,2);
+  await request('control',{...host,control:'switch',slot:2},400);
   assert.equal((await request('control',{...host,control:'pause'})).paused,false);
   await advance(39000,1);
   assert.equal((await request('state',host)).phase,'live');
@@ -222,4 +236,8 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   assert.equal(element('duel').disabled,false);
   await request('control',{...host,control:'pause'},409);
   assert.equal((await request('state',shared)).phase,'done');
+  const finished=await request('state',trio);
+  assert.equal(finished.phase,'done');
+  assert.ok(finished.trades.some(t=>t.player===1&&t.side==='buy'&&t.closing&&t.forced&&t.position===0));
+  assert.ok(finished.trades.some(t=>t.player===2&&t.side==='sell'&&t.closing&&t.forced&&t.position===0));
 });
