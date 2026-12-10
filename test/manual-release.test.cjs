@@ -40,9 +40,9 @@ test('fixed release endpoint: noop, verified deploy, failed health rollback and 
     '  *) shift ;;',
     'esac; done',
     'case "$url" in',
-    '  */production-release/ops/production-release.tsv) cat "$ROOT/manifest" ;;',
+    '  */ops/production-release.tsv?ref=production-release) cat "$ROOT/manifest" ;;',
     '  http://127.0.0.1:3737/*) [[ ! -e "$ROOT/fail-health" ]]; cp "$ROOT/live/index.html" "$out" ;;',
-    '  https://raw.githubusercontent.com/zhouying0723-oss/jijiking/*) cp "$ROOT/remote/${url##*/}" "$out" ;;',
+    '  https://api.github.com/repos/zhouying0723-oss/jijiking/contents/*) file=${url##*/}; cp "$ROOT/remote/${file%%[?]*}" "$out" ;;',
     '  *) exit 2 ;;',
     'esac'
   ].join('\n'));

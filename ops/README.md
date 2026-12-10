@@ -1,6 +1,6 @@
 # 急急短线王：人工确认的生产发布
 
-生产地址 `https://zhouying.cn/jijiking/`。普通代码推送、合并或 PR 都不会发版。发布动作是：收到确认后，把 `production-release` 分支上 `ops/production-release.tsv` 单独更新为审过的一条记录。服务器每约 90 秒读取它，只应用固定范围的变更。部署不需要在 GitHub 保存阿里云凭证，也无需把 SSH 暴露给 GitHub runner。
+生产地址 `https://zhouying.cn/jijiking/`。普通代码推送、合并或 PR 都不会发版。发布动作是：收到确认后，把 `production-release` 分支上 `ops/production-release.tsv` 单独更新为审过的一条记录。服务器每约 3 分钟通过 GitHub 官方 API 读取它，只应用固定范围的变更。部署不需要在 GitHub 保存阿里云凭证，也无需把 SSH 暴露给 GitHub runner。
 
 ## 一次性安装（服务器管理员）
 

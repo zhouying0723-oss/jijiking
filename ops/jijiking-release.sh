@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 umask 077
-readonly repo=https://raw.githubusercontent.com/zhouying0723-oss/jijiking
+readonly repo=https://api.github.com/repos/zhouying0723-oss/jijiking/contents
 readonly live=/opt/jijiking state=/var/lib/jijiking-release service=jijiking.service
 readonly health=http://127.0.0.1:3737/jijiking/
-request() { curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 20 --max-filesize 1048576 "$@"; }
+request() { curl -fsSL --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 20 --max-filesize 1048576 -H "Accept: application/vnd.github.raw+json" "$@"; }
 
 mkdir -p "$state"
 exec 9>"$state/lock"
 flock -n 9 || exit 0
 
-manifest=$(request "$repo/production-release/ops/production-release.tsv")
+manifest=$(request "$repo/ops/production-release.tsv?ref=production-release")
 pattern=$'^([a-f0-9]{40})\t([a-f0-9]{64})\t([a-f0-9]{64})$'
 if [[ ! $manifest =~ $pattern ]]; then echo 'Invalid release manifest' >&2; exit 1; fi
 commit=${BASH_REMATCH[1]} index_sha=${BASH_REMATCH[2]} server_sha=${BASH_REMATCH[3]}
@@ -49,7 +49,7 @@ trap 'exit 143' TERM
 trap 'exit 130' INT
 
 for f in index.html server.cjs; do
-  request "$repo/$commit/$f" -o "$stage/new-$f"
+  request "$repo/$f?ref=$commit" -o "$stage/new-$f"
   cp -a -- "$f" "$stage/old-$f"
   cp -a -- "$f" "$stage/next-$f"
   cat "$stage/new-$f" > "$stage/next-$f"

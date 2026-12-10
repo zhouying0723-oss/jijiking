@@ -3,7 +3,7 @@ Description=Look for an approved Jijiking production release
 
 [Timer]
 OnBootSec=90s
-OnUnitInactiveSec=90s
+OnUnitInactiveSec=180s
 AccuracySec=15s
 Unit=jijiking-release.service
 
