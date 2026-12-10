@@ -48,6 +48,9 @@ function validate(slots) {
     s.threshold>=0 && s.threshold<=1 && Number.isFinite(s.leverage) &&
     s.leverage>=1 && s.leverage<=5);
 }
+function makePracticeBot() {
+  return {...makePlayer(),bot:true,slots:[{type:'trend',threshold:.002,leverage:2}]};
+}
 const fallback=[{type:'hold',threshold:0,leverage:1}];
 function tick(room) {
   if (room.phase==='waiting'||room.phase==='done') return;
@@ -145,12 +148,24 @@ http.createServer(async(req,res)=>{
       r.players.push(p);
       return reply(res,200,{code:String(data.code).toUpperCase(),token:p.token});
     }
-    const p=r.players.find(x=>x.token===data.token);
+    const p=r.players.find(x=>!x.bot&&x.token===data.token);
     if(!p) return reply(res,403,{error:'房间凭证无效'});
     const now=Date.now();
-    if(data.action==='start') {
+    if(data.action==='addBot'||data.action==='removeBot') {
+      if(p!==r.players[0]) return reply(res,403,{error:'只有房主可以添加或移除机器人'});
+      if(r.phase!=='waiting') return reply(res,409,{error:'只能在开局前调整机器人'});
+      const botIndex=r.players.findIndex(player=>player.bot);
+      if(data.action==='addBot') {
+        if(botIndex!==-1) return reply(res,409,{error:'房间已有机器人'});
+        if(r.players.length>=roomCapacity) return reply(res,409,{error:'房间已满（最多 4 人）'});
+        r.players.push(makePracticeBot());
+      } else {
+        if(botIndex===-1) return reply(res,409,{error:'房间没有机器人'});
+        r.players.splice(botIndex,1);
+      }
+    } else if(data.action==='start') {
       if(p!==r.players[0]) return reply(res,403,{error:'只有房主可以开始对局'});
-      if(r.phase!=='waiting'||r.players.length<2) return reply(res,409,{error:'至少需要 2 位玩家，且房间尚未开局'});
+      if(r.phase!=='waiting'||r.players.length<2) return reply(res,409,{error:'至少需要 2 名参赛者，且房间尚未开局'});
       const index=Math.floor(Math.random()*symbols.length);
       r.symbol=symbols[index];r.price=[102,58,600000][index];
       r.history=[r.price];r.liquidity=0;r.until=now+30000;r.phase='prep';
@@ -164,7 +179,7 @@ http.createServer(async(req,res)=>{
       } else return reply(res,400,{error:'当前操作无效'});
     } else if(data.action!=='state') return reply(res,409,{error:'当前阶段无法执行此操作'});
     const standings=r.players.map((player,index)=>({
-      number:index+1, own:player===p, value:value(player,r.price||0),
+      number:index+1, own:player===p, ...(player.bot ? {bot:true} : {}), value:value(player,r.price||0),
     })).sort((a,b)=>Math.round(b.value*100)-Math.round(a.value*100)||a.number-b.number);
     for(const player of standings) {
       player.rank=1+standings.filter(other=>Math.round(other.value*100)>Math.round(player.value*100)).length;

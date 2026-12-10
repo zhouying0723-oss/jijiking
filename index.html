@@ -69,7 +69,7 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 <div class="grid" id="gameLayout" hidden>
 <div id="arenaScreen">
 <section class="card"><div class="arena-head"><h2 id="phase">等待匹配</h2><strong class="clock" id="clock">—</strong></div>
-<p id="roomInfo"></p><button id="invite" hidden>复制邀请链接</button> <button id="startRoom" hidden>开始对局</button><p id="market" class="muted">匹配后掉落模拟标的</p>
+<p id="roomInfo"></p><button id="invite" hidden>复制邀请链接</button> <button id="botToggle" type="button" hidden>添加机器人</button> <button id="startRoom" hidden>开始对局</button><p id="market" class="muted">匹配后掉落模拟标的</p>
 <canvas id="chart" width="780" height="240" aria-label="模拟价格走势图"></canvas>
 <p id="account" class="score">¥100,000.00</p><p id="detail" class="muted">初始虚拟本金</p>
 <div id="prep" hidden><p>选择并保存备战策略，开赛后锁定。未保存时保持空仓。</p><div class="row"><label>主力 <select id="mainPick"></select></label><label>替补一 <select id="subOne"></select></label><label>替补二 <select id="subTwo"></select></label></div><button id="ready">保存本局策略</button></div>
@@ -152,7 +152,7 @@ function draw() {
   data.forEach((p,i) => c[i?'lineTo':'moveTo'](12+(w-24)*i/Math.max(1,data.length-1),12+(h-24)*(high-p)/(high-low)));
   c.stroke();
 }
-let session, poll, busy=false;
+let session, poll, busy=false, hasBot=false, botPending=false, roomState;
 const states={waiting:'等待好友',prep:'备战',live:'对局中',done:'已结算'};
 const invited=new URL(location.href).searchParams.get('room');
 if(invited) el('roomCode').value=invited;
@@ -164,9 +164,14 @@ async function call(action, extra={}) {
   return result;
 }
 function render(r) {
+  roomState=r;
+  hasBot=r.standings.some(p=>p.bot);
+  el('botToggle').hidden=r.phase!=='waiting'||!r.isHost;
+  el('botToggle').textContent=hasBot?'移除机器人':'添加机器人';
+  el('botToggle').disabled=botPending||(!hasBot&&r.playerCount>=r.capacity);
   el('phase').textContent=states[r.phase];
   el('clock').textContent=r.phase==='waiting'?'—':Math.floor(r.seconds/60)+':'+String(r.seconds%60).padStart(2,'0');
-  el('roomInfo').textContent='房间码 '+session.code+' · '+r.playerCount+'/'+r.capacity+' 人';
+  el('roomInfo').textContent='房间码 '+session.code+' · '+r.playerCount+'/'+r.capacity+' 席'+(hasBot?' · 含 1 个机器人':'');
   el('startRoom').hidden=r.phase!=='waiting'||!r.isHost;
   el('startRoom').disabled=r.playerCount<2;
   el('invite').hidden=r.phase!=='waiting';
@@ -180,8 +185,8 @@ function render(r) {
   el('switcher').disabled=!r.loaded||r.busted;
   el('half').disabled=el('flat').disabled=!r.qty||r.busted;
   for(const id of ['code','idea','generate']) el(id).disabled=r.phase==='live';
-  el('rankNote').textContent=r.phase==='waiting'?'等待好友加入，由房主开始对局':
-    r.standings.map(p=>p.rank+' 名 '+(p.own?'你':'玩家 '+p.number)+' '+pct(p.value)).join(' · ');
+  el('rankNote').textContent=r.phase==='waiting'?(hasBot?'急急机器人已就位 · '+(r.isHost?'可以开局，也可以等好友':'等待房主开始'):(r.isHost?'等好友加入，或添加机器人':'等待房主开始对局')):
+    r.standings.map(p=>p.rank+' 名 '+(p.own?'你':p.bot?'急急机器人':'玩家 '+p.number)+' '+pct(p.value)).join(' · ');
   if(r.history){game={history:r.history};draw();}
   if(r.phase==='done') {
     const rank=r.standings.find(p=>p.own).rank;
@@ -290,6 +295,18 @@ el('loginForm').onsubmit = async event => {
 accountRequest('me').then(showAccount).catch(() => {});
 el('duel').onclick=()=>connect('create');
 el('join').onclick=()=>connect('join');
+el('botToggle').onclick=async()=>{
+  if(botPending) return;
+  botPending=true;el('botToggle').disabled=true;
+  el('status').textContent='';
+  try {
+    const state=await command(hasBot?'removeBot':'addBot');
+    if(state) render(state);
+  } finally {
+    botPending=false;
+    if(roomState) render(roomState);
+  }
+};
 el('startRoom').onclick=async()=>{
   el('startRoom').disabled=true;
   const state=await command('start');
