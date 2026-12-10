@@ -1,0 +1,17 @@
+[Unit]
+Description=Apply an explicitly requested Jijiking release
+After=network-online.target jijiking.service
+Wants=network-online.target
+ConditionPathIsExecutable=/usr/local/libexec/jijiking-release
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/jijiking-release
+TimeoutStartSec=150
+StateDirectory=jijiking-release
+StateDirectoryMode=0700
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/jijiking
+NoNewPrivileges=yes
