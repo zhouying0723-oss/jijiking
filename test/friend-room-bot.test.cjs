@@ -67,15 +67,16 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   const elements=new Map(), storage=new Map();
   const element=id=>{
     if(!elements.has(id)) elements.set(id,{
-      value:'', style:{}, classList:{toggle(){}}, addEventListener(){},
-      setAttribute(){}, removeAttribute(){}, replaceChildren(){},
+      value:'', style:{}, dataset:{}, classList:{toggle(){}}, addEventListener(){},
+      setAttribute(){}, removeAttribute(){}, replaceChildren(...items){this.children=items;},
+      append(...items){this.children=items;},
       getContext(){return {clearRect(){},beginPath(){},moveTo(){},lineTo(){},stroke(){}};}
     });
     return elements.get(id);
   };
   element('code').value='hold 0 1\nhold 0 1\nhold 0 1';
   const context=vm.createContext({
-    document:{getElementById:element}, location:{href:base}, URL,
+    document:{getElementById:element,createElement:()=>({append(...items){this.children=items;}})}, location:{href:base}, URL,
     Option:class {}, setInterval(){return 1;}, clearInterval(){},
     sessionStorage:{getItem:key=>storage.get(key),setItem:(key,v)=>storage.set(key,v),removeItem:key=>storage.delete(key)},
     fetch:(path,options)=>fetch(new URL(path,base),options)
@@ -122,17 +123,27 @@ test('friend-room host can manage a bot and play a complete one-player match', a
 
   render(await request('state',host));
   await element('botToggle').onclick();
-  await element('startRoom').onclick();
-  state=await request('state',host);
-  assert.equal(state.phase,'prep');
-  assert.ok(state.seconds>0 && state.seconds<=30);
-  assert.equal(element('prep').hidden,false);
-  assert.equal(element('botToggle').hidden,true);
-  await request('removeBot',host,409);
+  assert.equal(element('loadout').hidden,false);
+  assert.equal(element('clock').hidden,true);
+  assert.equal(element('battlePanel').hidden,true);
+  assert.equal(element('rank').children.length,2);
+  await request('loadout',{...host,slots:[]},400);
   await element('ready').onclick();
   assert.equal((await request('state',host)).loaded,true);
+  const waitingState=await request('state',host);
+  await element('startRoom').onclick();
+  state=await request('state',host);
+  assert.equal(state.phase,'live');
+  assert.ok(state.seconds>=598 && state.seconds<=600);
+  assert.equal(element('clock').hidden,false);
+  assert.equal(element('battlePanel').hidden,false);
+  assert.equal(element('loadout').hidden,true);
+  assert.equal(element('botToggle').hidden,true);
+  render(waitingState);
+  assert.equal(element('arenaScreen').dataset.phase,'live');
+  await request('loadout',{...host,slots:[]},409);
+  await request('removeBot',host,409);
 
-  await advance(31000,1);
   await advance(1000,19);
   state=await request('state',host);
   assert.equal(state.phase,'live');
@@ -151,7 +162,7 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   assert.equal(state.standings.find(p=>p.own).rank,2);
   vm.runInContext('render('+JSON.stringify(state)+')',context);
   assert.match(element('status').textContent,/第 2 名/);
-  assert.match(element('rankNote').textContent,/急急机器人/);
+  assert.ok(element('rank').children.some(row=>row.children[1].textContent==='急急机器人'));
   assert.equal(element('duel').disabled,false);
   await request('control',{...host,control:'pause'},409);
   assert.equal((await request('state',shared)).phase,'done');

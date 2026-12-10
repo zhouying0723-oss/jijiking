@@ -53,13 +53,8 @@ function makePracticeBot() {
 }
 const fallback=[{type:'hold',threshold:0,leverage:1}];
 function tick(room) {
-  if (room.phase==='waiting'||room.phase==='done') return;
+  if (room.phase!=='live') return;
   const now=Date.now();
-  if(room.phase==='prep' && now>=room.until) {
-    room.phase='live';
-    room.until+=600000;
-  }
-  if(room.phase==='prep') return;
   if(now>=room.until) {
     for(const p of room.players) close(room,p,1,true);
     room.phase='done';
@@ -168,9 +163,12 @@ http.createServer(async(req,res)=>{
       if(r.phase!=='waiting'||r.players.length<2) return reply(res,409,{error:'至少需要 2 名参赛者，且房间尚未开局'});
       const index=Math.floor(Math.random()*symbols.length);
       r.symbol=symbols[index];r.price=[102,58,600000][index];
-      r.history=[r.price];r.liquidity=0;r.until=now+30000;r.phase='prep';
-    } else if(data.action==='loadout' && r.phase==='prep' && now<r.until && validate(data.slots)) p.slots=data.slots;
-    else if(data.action==='control' && r.phase==='live' && now<r.until && !p.busted) {
+      r.history=[r.price];r.liquidity=0;r.until=now+600000;r.phase='live';
+    } else if(data.action==='loadout') {
+      if(r.phase!=='waiting') return reply(res,409,{error:'对局已开打，本局策略已锁定'});
+      if(!validate(data.slots)) return reply(res,400,{error:'策略格式无效'});
+      p.slots=data.slots;
+    } else if(data.action==='control' && r.phase==='live' && now<r.until && !p.busted) {
       if(data.control==='pause') p.paused=!p.paused;
       else if(data.control==='switch' && p.slots && [0,1,2].includes(data.slot)) p.active=data.slot;
       else if(['half','flat'].includes(data.control)) {
@@ -179,7 +177,7 @@ http.createServer(async(req,res)=>{
       } else return reply(res,400,{error:'当前操作无效'});
     } else if(data.action!=='state') return reply(res,409,{error:'当前阶段无法执行此操作'});
     const standings=r.players.map((player,index)=>({
-      number:index+1, own:player===p, ...(player.bot ? {bot:true} : {}), value:value(player,r.price||0),
+      number:index+1, own:player===p, host:index===0, ready:!!player.slots, ...(player.bot ? {bot:true} : {}), value:value(player,r.price||0),
     })).sort((a,b)=>Math.round(b.value*100)-Math.round(a.value*100)||a.number-b.number);
     for(const player of standings) {
       player.rank=1+standings.filter(other=>Math.round(other.value*100)>Math.round(player.value*100)).length;
