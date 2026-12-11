@@ -168,6 +168,23 @@ function strategySignal(s,history,position=0) {
   }
   return neutral;
 }
+const studioExplanations={
+  trend:'比较最近一段连续报价的首尾价格（最多 11 笔）。涨幅超过 0.2% 顺势做多，跌幅超过 0.2% 顺势做空；不达阈值时给出空仓信号。',
+  reverse:'比较最近一段连续报价的首尾价格（最多 11 笔）。涨幅超过 0.3% 给出做空信号，跌幅超过 0.3% 给出做多信号；波动不够时不反向下注。',
+  hold:'始终给出空仓信号，不自动开仓。适合当对照，比较别的策略在模拟手续费和滑点下的表现。',
+  breakout:'取当前价之前 6 笔报价的最高和最低价。当前价超过区间上沿或跌破下沿，且相对边界的差幅超过 0.015%，才沿突破方向给信号。',
+  revert:'比较当前价与前 5 笔报价的均价。按「1 − 当前价 ÷ 均价」计算偏离，绝对值超过 0.045% 时，低于均价做多，高于均价做空。',
+  cross:'比较 3 笔快均线和 7 笔慢均线。两者差幅超过 0.015%，且上一笔差距还小、方向刚翻转，或已经持有同方向仓位，才给出相应方向。',
+  streak:'看最近 4 笔报价形成的连续 3 次变动。必须每次都上涨或每次都下跌，且累计涨跌幅超过 0.025%，才跟随方向。',
+  confirm:'同时算最近 3 个报价间隔和 8 个报价间隔的涨跌幅。两段必须同向，且两段各自的绝对涨跌幅都超过 0.025%，才跟进。',
+  squeeze:'先看当前价之前 6 笔报价。高低点价差相对低点不超过 0.12%，才继续检查突破；相对区间边界的差幅超过 0.015% 时跟进。',
+  pullback:'先确认前段走势超过 0.03%，再等至少 0.01% 的反向回踩和一次同向恢复。已有同向仓位时，只要前段仍达阈值、最新一笔又沿原方向走，也可延续信号。'
+};
+const studioSignalSource=[
+  'const minimumSamples = '+JSON.stringify(minimumSamples,null,2)+';',
+  'const mean = '+mean.toString()+';',
+  strategySignal.toString()
+].join('\n\n');
 const makePlayer = (identity={}) => ({
   ...identity,
   token: randomBytes(24).toString('hex'), cash: capital, qty:0, entry:0,
@@ -310,7 +327,10 @@ http.createServer(async(req,res)=>{
     if(pathname===mount) {res.writeHead(308,{Location:mount+'/'+(query===-1?'':req.url.slice(query))});return res.end();}
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(html);
   }
-  if(beta&&req.method==='GET'&&path==='/api/strategies') return reply(res,200,{presets});
+  if(beta&&req.method==='GET'&&path==='/api/strategies') return reply(res,200,{
+    presets:presets.map(p=>({...p,explanation:studioExplanations[p.id]})),
+    signalSource:studioSignalSource
+  });
   if (path.startsWith('/api/auth/')) {
     if(beta) return path==='/api/auth/me'&&req.method==='GET' ? reply(res,200,{username:null})
       : reply(res,403,{error:'Beta 只开放游客试玩'});

@@ -458,7 +458,10 @@ test('Beta only serves its own path and never authenticates or changes productio
   assert.equal((await call('state',room)).status,200);
   assert.equal((await call('quoteMode',{...room,mode:'live'})).status,409);
   assert.equal((await fetch(origin+'/jijiking/api/room',{method:'POST',body:JSON.stringify({action:'state',...room})})).status,404);
-  const {presets}=await (await fetch(base+'api/strategies')).json();
+  const {presets,signalSource}=await (await fetch(base+'api/strategies')).json();
+  assert.match(signalSource,/function strategySignal/);
+  const evaluateStudioCode=vm.runInNewContext(signalSource+'\nstrategySignal');
+  assert.equal(evaluateStudioCode(presets[0],[100,101]).side,1);
   assert.equal(presets.length,10);
   assert.equal(new Set(presets.map(x=>x.id)).size,10);
   const elements=new Map(), sessionKeys=new Map(), localKeys=new Map();
@@ -483,6 +486,17 @@ test('Beta only serves its own path and never authenticates or changes productio
   run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);
   await run('openWorkshop()');
   assert.equal(el('studioCatalog').children.length,10);
+  for(const [i,preset] of presets.entries()){
+    el('studioCatalog').children[i].onclick();
+    assert.equal(el('studioPresetDetails').hidden,false);
+    assert.equal(el('studioPresetName').textContent,preset.name);
+    assert.ok(preset.explanation.length>18);
+    assert.equal(el('studioPresetExplanation').textContent,preset.explanation);
+    assert.ok(el('studioPresetConfig').textContent.includes(JSON.stringify(preset.type)));
+    assert.ok(el('studioPresetConfig').textContent.includes(String(preset.threshold)));
+    assert.equal(el('studioPresetSource').textContent,signalSource);
+  }
+
   assert.equal(el('studioThreshold').value,'0.3');
   el('studioType').value='reverse';el('studioThreshold').value='0.15';el('studioLeverage').value='1.5';
   el('saveCustom').onclick();
