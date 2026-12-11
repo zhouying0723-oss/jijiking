@@ -1,0 +1,16 @@
+# 急急短线王 Beta
+
+Beta 入口：`https://zhouying.cn/jijiking/beta/`。只开放游客和合成行情，不接正式账号、正式房间或真实行情。Beta 具备开局前自动交易说明、策略确认、原房间再来一局，以及结算策略和并列提示。
+
+## 首次部署
+
+1. 在现有服务器确认 3738 空闲。在新的 `/opt/jijiking-beta` 目录部署 Beta 分支经过验收的固定提交，保留 assets、lobby.css 和 auth.cjs。不要覆盖 `/opt/jijiking`。确认 `/usr/bin/node` 是受支持的 Node.js，可调整 Beta 单元中的绝对路径。
+2. 把 `jijiking-beta.service` 安装为 `/etc/systemd/system/jijiking-beta.service`，执行 `sudo systemctl daemon-reload` 和 `sudo systemctl enable --now jijiking-beta.service`。调用 `curl -fsS http://127.0.0.1:3738/jijiking/beta/` 验证应用启动，访问普通 `/jijiking/` 应返回 404。
+3. 将 `nginx-location.conf` 的两条 location 加入现有域名 HTTPS server 块。不要替换已有 location。先 `sudo nginx -t`，通过后 `sudo systemctl reload nginx`。验证外网 Beta 页面及样式、游客建房／加机器人／完成一局／原房间再来一局，以及正式首页仍可用。
+4. 回退时先移除本文件加入的两条 location，检查配置后重载 Nginx，再停用 Beta 服务。不重启正式服务。
+
+## 更新与晋级
+
+Beta 更新仅替换独立目录内的文件，且仅重启 Beta 服务。本轮 Beta 房间会清空，正式房间不受影响。Beta 分支推送本身不发版，正式站仍由单独的发布记录控制，必须在 Beta 验收并获明确上线确认后才可更新正式发布记录。
+
+本地回归：`node --test`。本地 Beta：`JIJIKING_BETA=1 PORT=3738 node server.cjs`，打开 `http://127.0.0.1:3738/jijiking/beta/`。

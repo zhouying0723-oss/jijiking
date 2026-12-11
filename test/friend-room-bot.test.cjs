@@ -240,7 +240,7 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   assert.equal(element('tradeLegend').children.length,4);
   const marker=vm.runInContext('chartTargets.find(x=>x.trade.player===1)',context);
   element('chart').listeners.click({clientX:marker.x/2,clientY:marker.y/2});
-  assert.match(element('tradeDetail').textContent,/策略二.*卖出开仓.*空仓.*杠杆 ×3/);
+  assert.match(element('tradeDetail').textContent,/策略二.*卖出开仓.*\n成交后持仓：空仓.*杠杆 ×3/);
   state=await request('state',host);
   assert.equal(state.phase,'live');
   assert.equal(state.value,100000);
@@ -260,7 +260,7 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   assert.equal(state.standings.find(p=>p.own).rank,2);
   vm.runInContext('render('+JSON.stringify(state)+')',context);
   assert.match(element('status').textContent,/第 2 名/);
-  assert.ok(element('rank').children.some(row=>row.children[1].textContent==='急急机器人'));
+  assert.ok(element('rank').children.some(row=>row.children[1].children[0].textContent==='急急机器人'));
   assert.equal(element('duel').disabled,false);
   await request('control',{...host,control:'pause'},409);
   assert.equal((await request('state',shared)).phase,'done');
@@ -268,6 +268,21 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   assert.equal(finished.phase,'done');
   assert.ok(finished.trades.some(t=>t.player===1&&t.side==='buy'&&t.closing&&t.forced&&t.position===0));
   assert.ok(finished.trades.some(t=>t.player===2&&t.side==='sell'&&t.closing&&t.forced&&t.position===0));
+
+  assert.equal(element('rematch').hidden,false);
+  const previous=(await request('state',host));
+  const reopened=await request('rematch',host);
+  assert.equal(reopened.round,previous.round+1);
+  assert.equal(reopened.phase,'waiting');
+  assert.equal(reopened.presetId,previous.presetId);
+  assert.equal(reopened.standings.find(p=>p.bot).strategyName,'顺势');
+  assert.equal(reopened.playerCount,2);
+  assert.deepEqual(reopened.trades,[]);
+  assert.ok(reopened.standings.every(p=>p.value===100000));
+  vm.runInContext('render('+JSON.stringify(reopened)+')',context);
+  vm.runInContext('render('+JSON.stringify(previous)+')',context);
+  assert.equal(element('arenaScreen').dataset.phase,'waiting');
+  assert.equal((await request('start',host)).phase,'live');
 
   // One public venue feed for all live rooms; no quote means no fictitious fills.
   const live=await request('create',{nickname:'实时房主'});
@@ -413,4 +428,32 @@ test('each named preset uses its own trading signal logic', ()=>{
   assert.equal(evaluator('pullback',[100,100,100,100,100,100,100.08,100.09,100.1],0).side,0);
   assert.equal(evaluator('cross',[100,100,100,100,100.1,100.15,100.2,100.25],0).side,0);
   assert.equal(evaluator('confirm',[100,100.04,100.08,100.09,100.11,100.14,100.2,null,100.3,100.5],0),null);
+});
+
+
+test('Beta only serves its own path and never authenticates or changes production rooms', async t=>{
+  const port=await availablePort(), authDir=fs.mkdtempSync(path.join(os.tmpdir(),'jijiking-beta-test-'));
+  const child=spawn(process.execPath,[resolve(__dirname,'../server.cjs')],{
+    env:{...process.env,JIJIKING_BETA:'1',PORT:String(port),BIND_ADDRESS:'127.0.0.1',JIJIKING_AUTH_DIR:authDir}
+  });
+  t.after(()=>{child.kill();fs.rmSync(authDir,{recursive:true,force:true});});
+  const origin='http://127.0.0.1:'+port, base=origin+'/jijiking/beta/';
+  let page;
+  for(let i=0;i<50;i++){
+    try{page=await fetch(base);break;}catch{await new Promise(r=>setTimeout(r,40));}
+  }
+  assert.equal(page?.status,200);
+  assert.equal(page.headers.get('x-robots-tag'),'noindex');
+  assert.match(await page.text(),/Beta · 游客试玩/);
+  assert.equal((await fetch(base+'lobby.css')).status,200);
+  assert.equal((await fetch(origin+'/jijiking/')).status,404);
+  const redirect=await fetch(base.slice(0,-1)+'?room=FAKE',{redirect:'manual'});
+  assert.equal(redirect.headers.get('location'),'/jijiking/beta/?room=FAKE');
+  assert.deepEqual(await (await fetch(base+'api/auth/me')).json(),{username:null});
+  assert.equal((await fetch(base+'api/auth/register',{method:'POST'})).status,403);
+  const call=(action,fields={})=>fetch(base+'api/room',{method:'POST',body:JSON.stringify({action,...fields})});
+  const room=await (await call('create',{nickname:'Beta 游客'})).json();
+  assert.equal((await call('state',room)).status,200);
+  assert.equal((await call('quoteMode',{...room,mode:'live'})).status,409);
+  assert.equal((await fetch(origin+'/jijiking/api/room',{method:'POST',body:JSON.stringify({action:'state',...room})})).status,404);
 });

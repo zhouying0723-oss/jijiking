@@ -1,0 +1,21 @@
+[Unit]
+Description=Jijiking guest-only Beta
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+WorkingDirectory=/opt/jijiking-beta
+StateDirectory=jijiking-beta
+Environment=JIJIKING_BETA=1
+Environment=BIND_ADDRESS=127.0.0.1
+Environment=PORT=3738
+ExecStart=/usr/bin/node /opt/jijiking-beta/server.cjs
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+
+[Install]
+WantedBy=multi-user.target

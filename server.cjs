@@ -14,6 +14,8 @@ const publicAssets = new Map([
   ['/assets/friends.png', 'image/png'],
   ['/assets/card-cloud.png', 'image/png'],
 ].map(([path, type]) => [path, {type, content: readFileSync(__dirname + path)}]));
+const beta = process.env.JIJIKING_BETA === '1';
+const mount = beta ? '/jijiking/beta' : '/jijiking';
 const rooms = new Map();
 const roomCapacity = 4;
 const fee = .0005, slip = .0004, capital = 100000;
@@ -212,7 +214,7 @@ function validate(s) {
 }
 async function roomIdentity(req,rawName,seat) {
   // Use the same cookie validation as /api/auth/me, not a browser-supplied account name.
-  const profile=await auth({method:'GET',headers:req.headers},null,'/api/auth/me',null,(_res,_code,data)=>data);
+  const profile=beta?{}:await auth({method:'GET',headers:req.headers},null,'/api/auth/me',null,(_res,_code,data)=>data);
   if(profile.username) return {name:profile.username,guest:false};
   const clean=typeof rawName==='string' ? rawName.normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu,'').trim() : '';
   let name=Array.from(clean).slice(0,16).join('');
@@ -284,7 +286,12 @@ async function body(req) {
   try{return JSON.parse(Buffer.concat(chunks));}catch{return null;}
 }
 http.createServer(async(req,res)=>{
-  const path=req.url.split('?')[0].replace(/^\/jijiking(?=\/|$)/,'');
+  const query=req.url.indexOf('?');
+  const pathname=query===-1?req.url:req.url.slice(0,query);
+  if(beta && pathname!==mount && !pathname.startsWith(mount+'/'))
+    return reply(res,404,{error:'页面不存在'});
+  const path=pathname===mount||pathname.startsWith(mount+'/')?pathname.slice(mount.length):pathname;
+  if(beta) res.setHeader('X-Robots-Tag','noindex');
   if (req.method === 'GET' && /^\/assets\/avatars\/bot-(1(?:0[1-9]|[1-9][0-9])|200)\.png$/.test(path)) {
     try {
       const image = await require('node:fs/promises').readFile(__dirname + path);
@@ -300,10 +307,12 @@ http.createServer(async(req,res)=>{
     return res.end(content);
   }
   if(req.method==='GET' && ['', '/', '/index.html'].includes(path)) {
-    if(req.url==='/jijiking') {res.writeHead(308,{Location:'/jijiking/'});return res.end();}
+    if(pathname===mount) {res.writeHead(308,{Location:mount+'/'+(query===-1?'':req.url.slice(query))});return res.end();}
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(html);
   }
   if (path.startsWith('/api/auth/')) {
+    if(beta) return path==='/api/auth/me'&&req.method==='GET' ? reply(res,200,{username:null})
+      : reply(res,403,{error:'Beta 只开放游客试玩'});
     try { return await auth(req, res, path, body, reply); }
     catch (error) { console.error(error); return reply(res,500,{error:'账号服务暂时无法处理请求'}); }
   }
@@ -316,7 +325,7 @@ http.createServer(async(req,res)=>{
       let code;
       do{code=randomBytes(4).toString('hex').toUpperCase();}while(rooms.has(code));
       const p=makePlayer(await roomIdentity(req,data.nickname,1));
-      rooms.set(code,{created:Date.now(),phase:'waiting',mode:'simulated',players:[p]});
+      rooms.set(code,{created:Date.now(),round:1,phase:'waiting',mode:'simulated',players:[p]});
       return reply(res,200,{code,token:p.token});
     }
     const r=rooms.get(String(data.code||'').toUpperCase());
@@ -336,7 +345,7 @@ http.createServer(async(req,res)=>{
       if(p!==r.players[0]) return reply(res,403,{error:'只有房主可以选择行情'});
       if(r.phase!=='waiting') return reply(res,409,{error:'开局后不可切换行情'});
       if(!['live','simulated'].includes(data.mode)) return reply(res,400,{error:'不支持该类行情'});
-      if(data.mode==='live'&&!gateAvailable) return reply(res,409,{error:'实时行情暂不可用，可使用合成行情'});
+      if(data.mode==='live'&&(beta||!gateAvailable)) return reply(res,409,{error:'实时行情暂不可用，可使用合成行情'});
       r.mode=data.mode;
       if(r.mode==='live')maintainLiveQuote(true,now);
     } else if(data.action==='addBot'||data.action==='removeBot') {
@@ -351,6 +360,12 @@ http.createServer(async(req,res)=>{
         if(botIndex===-1) return reply(res,409,{error:'房间没有机器人'});
         r.players.splice(botIndex,1);
       }
+    } else if(data.action==='rematch') {
+      if(p!==r.players[0]) return reply(res,403,{error:'只有房主可以准备下一局'});
+      if(r.phase!=='done') return reply(res,409,{error:'本局结算后才能准备下一局'});
+      for(const player of r.players) Object.assign(player,{cash:capital,qty:0,entry:0,fees:0,used:0,paused:false,busted:false,signal:null});
+      for(const key of ['price','history','symbol','startedAt','until','trades','tradeSequence','liquidity','quoteStatus','quoteAt','quoteEpoch']) delete r[key];
+      r.phase='waiting';r.round++;r.created=now;
     } else if(data.action==='start') {
       if(p!==r.players[0]) return reply(res,403,{error:'只有房主可以开始对局'});
       if(r.phase!=='waiting'||r.players.length<2) return reply(res,409,{error:'至少需要 2 名参赛者，且房间尚未开局'});
@@ -384,6 +399,7 @@ http.createServer(async(req,res)=>{
     } else if(data.action!=='state') return reply(res,409,{error:'当前阶段无法执行此操作'});
     const standings=r.players.map((player,index)=>({
       number:index+1, own:player===p, name:player.name, guest:player.guest, host:index===0, ready:!!player.strategy, ...(player.bot ? {bot:true} : {}), value:value(player,r.price||0),
+      strategyName:presetById.get(player.presetId)?.name??'自定义', leverage:player.strategy.leverage,
     })).sort((a,b)=>Math.round(b.value*100)-Math.round(a.value*100)||a.number-b.number);
     for(const player of standings) {
       player.rank=1+standings.filter(other=>Math.round(other.value*100)>Math.round(player.value*100)).length;
@@ -393,9 +409,9 @@ http.createServer(async(req,res)=>{
     const quoteStatus=r.mode==='simulated'?'simulated':r.phase==='waiting'?(quote?'fresh':'connecting'):
       r.phase==='live'&&(!quote||quote.epoch!==r.quoteEpoch||now-r.quoteAt>quoteMaxAge)?'stale':r.quoteStatus;
     return reply(res,200,{
-      mode:r.mode,quoteReady,quoteStatus,quoteSource,quoteSymbol,quoteCurrency,liveAvailable:gateAvailable,
+      mode:r.mode,quoteReady,quoteStatus,quoteSource,quoteSymbol,quoteCurrency,liveAvailable:!beta&&gateAvailable,
       quoteAt:r.phase==='waiting'&&r.mode==='live'?quote?.time??null:r.quoteAt,
-      phase:r.phase,seconds:Math.max(0,Math.ceil(((r.until||now)-now)/1000)),symbol:r.symbol||(r.mode==='live'?quoteSymbol:bitcoin.symbol),
+      round:r.round,phase:r.phase,seconds:Math.max(0,Math.ceil(((r.until||now)-now)/1000)),symbol:r.symbol||(r.mode==='live'?quoteSymbol:bitcoin.symbol),
       price:r.price,history:r.history?.slice(-120),trades:r.trades?[...r.trades.values()]:[],value:value(p,r.price||0),qty:p.qty,
       fees:p.fees,paused:p.paused,busted:p.busted,loaded:!!p.strategy,
       strategy:p.strategy,presetId:p.presetId,strategyName:presetById.get(p.presetId)?.name??'自定义',
