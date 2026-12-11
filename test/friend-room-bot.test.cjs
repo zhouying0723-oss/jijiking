@@ -59,6 +59,7 @@ test('friend-room host can manage a bot and play a complete one-player match', a
   const html=await page.text();
   assert.match(html, /id="botToggle"[^>]*hidden/);
   assert.doesNotMatch(html, /id="solo"/);
+  assert.equal((await fetch(base+'api/strategies')).status,404);
   assert.equal((await fetch(base+'lobby.css')).status,200);
 
   async function request(action,fields={},status=200,cookie='') {
@@ -444,7 +445,8 @@ test('Beta only serves its own path and never authenticates or changes productio
   }
   assert.equal(page?.status,200);
   assert.equal(page.headers.get('x-robots-tag'),'noindex');
-  assert.match(await page.text(),/Beta · 游客试玩/);
+  const html=await page.text();
+  assert.match(html,/Beta · 游客试玩/);
   assert.equal((await fetch(base+'lobby.css')).status,200);
   assert.equal((await fetch(origin+'/jijiking/')).status,404);
   const redirect=await fetch(base.slice(0,-1)+'?room=FAKE',{redirect:'manual'});
@@ -456,4 +458,51 @@ test('Beta only serves its own path and never authenticates or changes productio
   assert.equal((await call('state',room)).status,200);
   assert.equal((await call('quoteMode',{...room,mode:'live'})).status,409);
   assert.equal((await fetch(origin+'/jijiking/api/room',{method:'POST',body:JSON.stringify({action:'state',...room})})).status,404);
+  const {presets}=await (await fetch(base+'api/strategies')).json();
+  assert.equal(presets.length,10);
+  assert.equal(new Set(presets.map(x=>x.id)).size,10);
+  const elements=new Map(), sessionKeys=new Map(), localKeys=new Map();
+  const makeElement=()=>({
+    value:'', hidden:true, style:{}, dataset:{}, width:780,height:270, classList:{toggle(){}},
+    addEventListener(){},setAttribute(){},removeAttribute(){},focus(){},checkValidity(){return true;},
+    append(...items){this.children=items;},replaceChildren(...items){this.children=items;},querySelector(){return null;},
+    getContext(){return {clearRect(){},beginPath(){},moveTo(){},lineTo(){},closePath(){},fill(){},fillText(){},stroke(){}};}
+  });
+  const el=id=>{
+    if(!elements.has(id))elements.set(id,makeElement());
+    return elements.get(id);
+  };
+  el('code').value='trend 0.002 2\nreverse 0.003 3\nhold 0 1';el('studioSlot').value='1';
+  const storage=map=>({getItem:key=>map.get(key)??null,setItem:(key,v)=>map.set(key,v),removeItem:key=>map.delete(key)});
+  const ctx=vm.createContext({
+    document:{getElementById:el,createElement:makeElement,querySelector:()=>({prepend(){}})},location:{href:base},URL, navigator:{},
+    Option:class {constructor(label,value){this.text=label;this.value=value;}},setInterval(){return 1;},clearInterval(){},
+    sessionStorage:storage(sessionKeys),localStorage:storage(localKeys),fetch:(path,options)=>fetch(new URL(path,base),options)
+  });
+  const run=source=>vm.runInContext(source,ctx);
+  run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);
+  await run('openWorkshop()');
+  assert.equal(el('studioCatalog').children.length,10);
+  assert.equal(el('studioThreshold').value,'0.3');
+  el('studioType').value='reverse';el('studioThreshold').value='0.15';el('studioLeverage').value='1.5';
+  el('saveCustom').onclick();
+  assert.match(el('workshopNotice').textContent,/草稿已保存/);
+  assert.equal(localKeys.has('jijiking-beta-default-loadout'),false);
+  await el('applyCustom').onclick();
+  assert.deepEqual(JSON.parse(localKeys.get('jijiking-beta-default-loadout')),{presetId:'custom',index:1});
+  run('session='+JSON.stringify(room)+';studioApplyInitial=true;');
+  const initial=await (await call('state',room)).json();
+  await run('render('+JSON.stringify(initial)+');loadoutJob');
+  let state=await (await call('state',room)).json();
+  assert.deepEqual(state.strategy,{type:'reverse',threshold:0.0015,leverage:1.5});
+  el('studioLeverage').value='4';el('saveCustom').onclick();
+  state=await (await call('state',room)).json();
+  assert.equal(state.strategy.leverage,1.5);
+  await run("studioPreset='pullback';applyStudio({presetId:studioPreset})");
+  state=await (await call('state',room)).json();
+  assert.equal(state.presetId,'pullback');
+  assert.equal(el('arenaScreen').hidden,false);
+  assert.equal((await call('addBot',room)).status,200);
+  assert.equal((await call('start',room)).status,200);
+  assert.equal((await call('loadout',{...room,presetId:'trend'})).status,409);
 });

@@ -310,6 +310,7 @@ http.createServer(async(req,res)=>{
     if(pathname===mount) {res.writeHead(308,{Location:mount+'/'+(query===-1?'':req.url.slice(query))});return res.end();}
     res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'});return res.end(html);
   }
+  if(beta&&req.method==='GET'&&path==='/api/strategies') return reply(res,200,{presets});
   if (path.startsWith('/api/auth/')) {
     if(beta) return path==='/api/auth/me'&&req.method==='GET' ? reply(res,200,{username:null})
       : reply(res,403,{error:'Beta 只开放游客试玩'});

@@ -57,6 +57,22 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 .arena-status { margin: 10px 0 0; color: var(--yellow); min-height: 0; font-weight: 750; }
 .arena-status:empty { display: none; }
 #rulesScreen.card, #studioScreen.card { color: #26213e; }
+#workshop {color:var(--cream);grid-column:1/-1}
+#workshop .arena-banner {min-height:0;background:radial-gradient(ellipse at 85% 20%,#843beb,transparent 64%),#381269}
+#workshop .studio-columns {display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start}
+#workshop .studio-catalog {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+#workshop .studio-preset {display:grid;text-align:left;gap:5px;align-content:start;background:#492373;color:var(--cream);border:2px solid #9e67cd;box-shadow:0 3px var(--ink)}
+#workshop .studio-preset[aria-pressed=true] {border-color:var(--yellow);background:#613594}
+#workshop .studio-preset strong {font-size:17px;color:var(--yellow)}
+#workshop .studio-preset small {font-size:12px;font-weight:600}
+#workshop .studio-form {display:grid;gap:9px}
+#workshop .studio-form label {display:grid;gap:4px;font-size:13px;font-weight:750}
+#workshop .studio-form :is(input,select) {width:100%;min-width:0;background:#f6eaff;color:#25133e;padding:9px;border:2px solid var(--ink);border-radius:10px;font:inherit}
+#workshop .studio-numbers {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+#workshop #applyPreset,#workshop #applyCustom {background:var(--yellow)}
+#workshop #workshopSelection {font-weight:850}
+#workshop #workshopNotice {color:var(--yellow);min-height:22px;margin-bottom:0}
+@media(max-width:740px){#workshop .studio-columns{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:720px){ #gameLayout { grid-template-columns: minmax(0,1fr); } #rankScreen { margin-top: 0; } }
 @media(max-width:390px){ #arenaIntro #startRoom { margin-left: 0; flex: 1 0 100%; } }
 </style>
@@ -164,6 +180,32 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 reverse 0.003 3
 hold 0 1</textarea>
 <p id="validation" class="muted" role="status"></p></section>
+<section id="workshop" hidden aria-labelledby="workshopTitle">
+  <div class="arena-banner"><span class="arena-phase">策略工坊 · 模拟交易</span><h2 id="workshopTitle">这一局，你怎么打？</h2><p>选一套策略自动出手。每局只带一套，开局后锁定。</p></div>
+  <div class="studio-columns">
+    <section class="arena-card">
+      <div class="arena-card-top"><h3>内置策略</h3><span class="arena-chip" id="studioCount">读取中</span></div>
+      <p>点卡片看触发逻辑，再决定要不要用。空仓可以当作对照组。</p>
+      <div class="studio-catalog" id="studioCatalog"></div>
+      <p id="studioPresetDetail"></p><button id="applyPreset" type="button" disabled>使用这套策略</button>
+    </section>
+    <section class="arena-card">
+      <div class="arena-card-top"><h3>我的方案</h3><span class="arena-chip">本机保存</span></div>
+      <p>不写代码也能调参数。保存只是改草稿，点「使用」才会提交。</p>
+      <div class="studio-form">
+        <label>编辑方案<select id="studioSlot"><option value="0">方案一</option><option value="1">方案二</option><option value="2">方案三</option></select></label>
+        <label>交易逻辑<select id="studioType"><option value="trend">顺势：跟着价格方向</option><option value="reverse">反转：与价格方向相反</option><option value="hold">空仓：不自动成交</option></select></label>
+        <div class="studio-numbers">
+          <label>涨跌阈值（%）<input id="studioThreshold" type="number" min="0" max="100" step="any" inputmode="decimal"></label>
+          <label>模拟杠杆（倍）<input id="studioLeverage" type="number" min="1" max="5" step="any" inputmode="decimal"></label>
+        </div>
+        <small id="studioRule"></small>
+        <div class="arena-actions"><button id="saveCustom" type="button">保存草稿</button><button id="applyCustom" type="button">使用这套方案</button></div>
+      </div>
+    </section>
+  </div>
+  <section class="arena-card" aria-label="策略状态"><p id="workshopSelection"></p><p id="workshopNotice" role="status" aria-live="polite"></p></section>
+</section>
 <section class="arena-card" id="rankScreen"><div class="arena-card-top"><h3 id="rankTitle">房间阵容</h3><span class="arena-chip" id="rankTag">好友房</span></div><p id="rankNote"></p><ol class="arena-rank" id="rank"></ol></section>
 </div></div>
 <section class="card" id="rulesScreen" hidden><strong>本局模拟规则</strong><p>固定比特币，每局 1 分钟。选真实行情只影响报价，仍用虚拟资金撮合，不会在交易所下单。手续费 0.05%，滑点 0.04%，普通成交按每秒模拟流动性限额撮合。维持保证金率 8%，触发爆仓即强平并停止交易。终局用最后一笔模拟报价强制结算。每局仅可带一个策略，开局后锁定。真实行情、公开排位积分、AI 生成和社区策略授权待接入。</p></section>
@@ -185,7 +227,11 @@ function showScreen(screen) {
   el('gameLayout').hidden = screen === 'home';
   el('gameLayout').style.gridTemplateColumns = studio ? '1fr' : '';
   el('arenaScreen').hidden = el('rankScreen').hidden = el('rulesScreen').hidden = !arena;
-  el('studioScreen').hidden = !studio;
+  el('studioScreen').hidden = !studio || beta;
+  if(beta) {
+    el('workshop').hidden=!studio;
+    if(studio) openWorkshop();
+  }
   for (const name of ['home','studio','arena']) {
     if (name === screen) el(name+'Nav').setAttribute('aria-current','page');
     else el(name+'Nav').removeAttribute('aria-current');
@@ -209,8 +255,8 @@ function showStrategyChoice(r) {
   el('presetSummary').textContent=selected?selected.description+' 模拟杠杆 ×'+selected.leverage:
     '使用策略工坊里选中的方案。';
 }
-function parse() {
-  const lines = el('code').value.trim().split(/\n/);
+function parse(code=el('code').value) {
+  const lines = code.trim().split(/\n/);
   if (lines.length !== 3) throw Error('请填写三行策略代码。');
   return lines.map((line,i) => {
     const fields = line.trim().split(/\s+/), [type, threshold, leverage] = fields;
@@ -325,6 +371,17 @@ function render(r) {
   roomState=r;
   const waiting=r.phase==='waiting';
   if(waiting)showStrategyChoice(r);
+  if(beta&&studioApplyInitial) {
+    studioApplyInitial=false;
+    sessionStorage.setItem(sessionKey('loadout-initialized'),session.code);
+    const preferred=studioStore('default-loadout');
+    if(waiting&&preferred&&(preferred.presetId==='custom'||presetCatalog.some(p=>p.id===preferred.presetId))) {
+      picker.value=preferred.presetId;
+      if(preferred.presetId==='custom')customPicker.value=String(preferred.index);
+      void saveLoadout();
+    }
+  }
+  if(beta&&!el('workshop').hidden)refreshStudioStatus();
   el('arenaScreen').dataset.phase=r.phase;
   el('clock').hidden=waiting;
   el('arenaIntro').hidden=el('loadout').hidden=!waiting;
@@ -427,6 +484,10 @@ function enter() {
   customPicker.value=previous?.room===session.code?String(previous.index??0):'0';
   try {const saved=sessionStorage.getItem(sessionKey('custom-code'));if(saved)el('code').value=saved;} catch {}
   if(previous?.room===session.code&&typeof previous.code==='string')el('code').value=previous.code;
+  if(beta) {
+    const saved=studioStore('custom-code');if(typeof saved==='string')el('code').value=saved;
+    studioApplyInitial=sessionStorage.getItem(sessionKey('loadout-initialized'))!==session.code;
+  }
   el('arenaNav').hidden=false;el('arenaNav').textContent='当前房间';
   el('duel').disabled=el('join').disabled=true;
   el('status').textContent='';
@@ -632,5 +693,118 @@ el('generate').onclick=()=>{
   el('validation').textContent='已生成关键词示例。';
   return el('code').onchange();
 };
+let studioPresets=[], studioPreset='trend', studioBusy=false, studioApplyInitial=false;
+const studioSlotNames=['方案一','方案二','方案三'];
+function studioStore(key,value) {
+  try {
+    if(value!==undefined)localStorage.setItem(sessionKey(key),JSON.stringify(value));
+    else return JSON.parse(localStorage.getItem(sessionKey(key)));
+  }catch { if(value!==undefined) throw Error('浏览器无法保存草稿或默认策略。'); }
+}
+function openWorkshop() {
+  if(!session) {
+    const saved=studioStore('custom-code');
+    if(typeof saved==='string')el('code').value=saved;
+  }
+  fillStudioEditor();
+  refreshStudioStatus();
+  if(studioPresets.length)return;
+  el('studioCount').textContent='读取中';
+  return fetch('./api/strategies').then(r=>{
+    if(!r.ok)throw Error();
+    return r.json();
+  }).then(({presets})=>{
+    studioPresets=presets;
+    studioPreset=studioStore('default-loadout')?.presetId||'trend';
+    paintStudioPresets();
+  }).catch(()=>{
+    el('studioCount').textContent='暂不可用';
+    el('workshopNotice').textContent='内置策略没加载出来，可切回大厅后重试。自定义仍可编辑。';
+  });
+}
+function fillStudioEditor() {
+  const index=Number(el('studioSlot').value);
+  let s;
+  try {s=parse(studioStore('custom-code')||el('code').value)[index];}catch {}
+  s=s||{type:'trend',threshold:.002,leverage:2};
+  el('studioType').value=s.type;
+  el('studioThreshold').value=String(Number((s.threshold*100).toPrecision(12)));
+  el('studioLeverage').value=String(s.leverage);
+  updateStudioRule();
+}
+function updateStudioRule() {
+  const hold=el('studioType').value==='hold';
+  el('studioThreshold').disabled=el('studioLeverage').disabled=hold;
+  el('studioRule').textContent=hold?'空仓不自动下单，阈值固定为 0%，杠杆为 1 倍。':'比较最近最多 10 秒的报价变化；阈值越高，越难触发。参数仅用于本游戏的模拟撮合。';
+}
+function paintStudioPresets() {
+  el('studioCount').textContent=studioPresets.length+' 套';
+  el('studioCatalog').replaceChildren(...studioPresets.map(p=>{
+    const b=document.createElement('button'), label=document.createElement('strong'), text=document.createElement('small');
+    b.type='button';b.className='studio-preset';b.setAttribute('aria-pressed',String(p.id===studioPreset));
+    label.textContent=p.name;text.textContent=p.description;b.append(label,text);
+    b.onclick=()=>{studioPreset=p.id;paintStudioPresets();el('studioCatalog').querySelector('[aria-pressed=true]')?.focus();};
+    return b;
+  }));
+  const p=studioPresets.find(p=>p.id===studioPreset);
+  el('studioPresetDetail').textContent=p?'已选「'+p.name+'」 · 模拟杠杆 ×'+p.leverage:'';
+  refreshStudioStatus();
+}
+function refreshStudioStatus() {
+  if(!beta)return;
+  const r=roomState, waiting=r?.phase==='waiting', pending=!!session&&!r;
+  const activeDefault=studioStore('default-loadout');
+  const defaultName=activeDefault?.presetId==='custom'?studioSlotNames[activeDefault.index]:studioPresets.find(p=>p.id===activeDefault?.presetId)?.name||'顺势';
+  el('applyPreset').disabled=studioBusy||pending||!studioPresets.some(p=>p.id===studioPreset);
+  el('applyCustom').disabled=studioBusy||pending;
+  for(const id of ['applyPreset','applyCustom']) el(id).textContent=waiting?'用于当前房间':'设为进房默认';
+  el('workshopSelection').textContent=r?.phase==='live'?'当前对局使用「'+r.strategyName+'」，已锁定。现在修改的默认策略只用于新进入的房间。':
+    waiting?'当前房间已启用「'+(r.presetId===null?studioSlotNames[Number(customPicker.value)]:r.strategyName)+'」。':
+    '进房默认：'+defaultName+'。进房后仍可以在开局前更换。';
+}
+function saveStudioDraft() {
+  const index=Number(el('studioSlot').value),type=el('studioType').value;
+  const a=el('studioThreshold'),b=el('studioLeverage');
+  if(type!=='hold'&&(!a.value.trim()||!b.value.trim()||!a.checkValidity()||!b.checkValidity())) throw Error('请填 0–100% 的阈值和 1–5 倍的杠杆。');
+  const threshold=type==='hold'?0:Number(a.value)/100,leverage=type==='hold'?1:Number(b.value);
+  let lines;
+  try {lines=parse(studioStore('custom-code')||el('code').value).map(s=>[s.type,s.threshold,s.leverage].join(' '));}
+  catch {lines=['trend 0.002 2','reverse 0.003 3','hold 0 1'];}
+  lines[index]=[type,threshold,leverage].join(' ');
+  const code=lines.join('\n');
+  studioStore('custom-code',code);
+  if(!roomState||roomState.presetId!==null)el('code').value=code;
+  return {index,code};
+}
+async function applyStudio(choice,draft) {
+  if(studioBusy)return;
+  const r=roomState;
+  if(!r&&session)throw Error('房间正在同步，请稍候再试。');
+  if(r?.phase!=='waiting'){
+    studioStore('default-loadout',choice);refreshStudioStatus();
+    el('workshopNotice').textContent='已设置进房默认。不会改变正在进行或已结束的对局。';
+    return;
+  }
+  const previousCode=el('code').value;
+  studioBusy=true;refreshStudioStatus();
+  try {
+    picker.value=choice.presetId;
+    if(draft){customPicker.value=String(draft.index);el('code').value=draft.code;}
+    if(!await saveLoadout()){el('code').value=previousCode;throw Error(el('status').textContent||'应用失败，请重试。');}
+    showScreen('arena');
+  } finally {studioBusy=false;refreshStudioStatus();}
+}
+if(beta){
+  for(const id of ['studioSlot','studioType']) el(id).onchange=id==='studioSlot'?fillStudioEditor:updateStudioRule;
+  el('saveCustom').onclick=()=>{
+    try {saveStudioDraft();el('workshopNotice').textContent='草稿已保存，但没有更改对局策略。';}
+    catch(error){el('workshopNotice').textContent=error.message;}
+  };
+  el('applyPreset').onclick=()=>applyStudio({presetId:studioPreset}).catch(e=>el('workshopNotice').textContent=e.message);
+  el('applyCustom').onclick=async()=>{
+    try {const draft=saveStudioDraft();await applyStudio({presetId:'custom',index:draft.index},draft);}
+    catch(e){el('workshopNotice').textContent=e.message;}
+  };
+}
 if(session)enter();else draw();
 </script>
