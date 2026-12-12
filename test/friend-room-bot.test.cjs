@@ -485,6 +485,20 @@ test('Beta only serves its own path and isolates accounts and rooms', async t=>{
   const run=source=>vm.runInContext(source,ctx);
   run(html.match(/<script>([\s\S]*?)<\/script>/)[1]);
   await run('openWorkshop()');
+  await run('accountReady');
+  assert.match(html,/id="jiji-diamond"/);
+  assert.equal(el('accountDiamondCard').hidden,false);
+  assert.equal(el('accountDiamondValue').textContent,'注册赠 10 颗');
+  run("accountName='Tester';studioAIState={available:true,diamonds:10,drafts:{}};paintStudioAI()");
+  for(const id of ['accountDiamondValue','studioAIBalance']) assert.equal(el(id).textContent,'10 颗');
+  run("studioAIState.diamonds=9;paintStudioAI()");
+  for(const id of ['accountDiamondValue','studioAIBalance']) assert.equal(el(id).textContent,'9 颗');
+  run("studioAIState.diamonds=0;paintStudioAI()");
+  for(const id of ['accountDiamondValue','studioAIBalance']) assert.equal(el(id).textContent,'0 颗');
+  run("studioAIState=null;studioAIBalanceError=true;paintStudioAI()");
+  assert.equal(el('accountDiamondValue').textContent,'暂不可用');
+  run('showAccount({username:null})');
+  assert.equal(el('accountDiamondValue').textContent,'注册赠 10 颗');
   assert.equal(el('studioCatalog').children.length,10);
   for(const [i,preset] of presets.entries()){
     el('studioCatalog').children[i].onclick();

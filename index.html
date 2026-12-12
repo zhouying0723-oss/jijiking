@@ -57,6 +57,13 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 .arena-status { margin: 10px 0 0; color: var(--yellow); min-height: 0; font-weight: 750; }
 .arena-status:empty { display: none; }
 #rulesScreen.card, #studioScreen.card { color: #26213e; }
+.diamond-glyph {width:20px;height:20px;flex:none;display:inline-block;vertical-align:middle;filter:drop-shadow(0 0 5px #6c9fff7a)}
+.account-diamonds {margin:0 0 13px;min-width:0;display:flex;align-items:center;gap:9px;padding:8px 11px;border:1px solid #8d6bc3;border-radius:12px;background:#21113f;color:#f5efff;font-size:13px;font-weight:720}
+.guest-panel:has(#openLogin[hidden]) .account-diamonds {margin-bottom:0}
+.account-diamonds[hidden] {display:none}
+.account-diamonds .diamond-glyph {width:24px;height:24px}
+.account-diamonds strong {margin-inline-start:auto;text-align:right;color:#bdeaff;font-size:14px;font-variant-numeric:tabular-nums}
+.studio-diamonds {display:inline-flex;align-items:center;gap:5px}
 #workshop {color:var(--cream);grid-column:1/-1}
 #workshop .arena-banner {min-height:0;background:radial-gradient(ellipse at 85% 20%,#843beb,transparent 64%),#381269}
 #workshop .studio-columns {display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:16px;align-items:start}
@@ -111,9 +118,24 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 </div>
 </div>
 <aside class="guest-panel">
+<svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute">
+  <symbol id="jiji-diamond" viewBox="0 0 24 24">
+    <path d="M6.5 3.5h11l4.7 6L12 21 1.8 9.5z" fill="#6998ff" stroke="#e2f9ff" stroke-width="1.1" stroke-linejoin="round"/>
+    <path d="M6.5 3.5 8.5 9.5H1.8z" fill="#81c9ff"/>
+    <path d="M6.5 3.5h11l-2 6h-7z" fill="#d7f9ff"/>
+    <path d="m17.5 3.5 4.7 6h-6.7z" fill="#a499f7"/>
+    <path d="M1.8 9.5h6.7L12 21z" fill="#5682ea"/>
+    <path d="M8.5 9.5h7L12 21z" fill="#a9d9ff"/>
+    <path d="M15.5 9.5h6.7L12 21z" fill="#7764df"/>
+  </symbol>
+</svg>
 <div class="guest-heading">
 <span class="guest-avatar"><img id="profileAvatar" src="assets/brand-bot.png" alt=""></span>
 <div class="guest-copy"><strong id="accountName">游客 · 未登录</strong><p id="accountHint">登录后查看段位和天梯排名</p></div>
+</div>
+<div class="account-diamonds" id="accountDiamondCard" hidden>
+  <svg class="diamond-glyph" aria-hidden="true" focusable="false"><use href="#jiji-diamond"/></svg>
+  <span id="accountDiamondLabel">钻石余额</span><strong id="accountDiamondValue" role="status">读取中</strong>
 </div>
 <button class="guest-cta" id="openLogin" type="button">登录 / 注册</button>
 <dialog class="login-dialog" id="loginDialog" aria-labelledby="loginTitle">
@@ -222,7 +244,7 @@ hold 0 1</textarea>
         <div class="arena-actions"><button id="saveCustom" type="button">保存草稿</button><button id="applyCustom" type="button">使用这套方案</button></div>
       </div>
       <section class="studio-form studio-ai" aria-labelledby="studioAITitle">
-        <div class="arena-card-top"><h3 id="studioAITitle">AI 改造机器人</h3><span class="arena-chip" id="studioAIBalance">登录领 10 钻石</span></div>
+        <div class="arena-card-top"><h3 id="studioAITitle">AI 改造机器人</h3><span class="arena-chip studio-diamonds"><svg class="diamond-glyph" aria-hidden="true" focusable="false"><use href="#jiji-diamond"/></svg><span id="studioAIBalance">注册赠 10 颗</span></span></div>
         <small id="studioAIHelp">生成或修改各消耗 1 颗钻石，成功才扣。只生成模拟策略草稿，不会自动更换对局策略。</small>
         <button id="studioAILogin" type="button">登录 / 注册测试账号</button>
         <form id="studioAIForm" class="studio-form" hidden>
@@ -835,11 +857,17 @@ async function applyStudio(choice,draft) {
     showScreen('arena');
   } finally {studioBusy=false;refreshStudioStatus();}
 }
-let studioAIState=null, studioAISeq=0, studioAIRequest=null, studioAIPending=false;
+let studioAIState=null, studioAISeq=0, studioAIRequest=null, studioAIPending=false, studioAIBalanceError=false;
 function paintStudioAI() {
   if(!beta)return;
   const state=studioAIState, logged=Boolean(accountName);
-  el('studioAIBalance').textContent=logged?(state?'💎 '+state.diamonds+' 颗':'读取中'):'注册领 10 钻石';
+  const amount=logged?(state?state.diamonds+' 颗':studioAIBalanceError?'暂不可用':'读取中'):'注册赠 10 颗';
+  el('accountDiamondCard').hidden=false;
+  el('accountDiamondLabel').textContent=logged?'钻石余额':'钻石';
+  for(const id of ['accountDiamondValue','studioAIBalance']) {
+    const target=el(id);
+    if(target.textContent!==amount)target.textContent=amount;
+  }
   el('studioAILogin').hidden=logged;
   el('studioAIForm').hidden=!logged||!state?.available;
   el('studioAILoad').hidden=!logged||!state?.drafts?.[el('studioSlot').value];
@@ -847,7 +875,7 @@ function paintStudioAI() {
 }
 async function refreshStudioAI() {
   const seq=++studioAISeq;
-  studioAIState=null;studioAIRequest=null;studioAIPending=false;
+  studioAIState=null;studioAIRequest=null;studioAIPending=false;studioAIBalanceError=false;
   el('studioAIPrompt').value='';
   el('studioAIStatus').textContent='';
   paintStudioAI();
@@ -860,7 +888,10 @@ async function refreshStudioAI() {
     studioAIState=data;paintStudioAI();
     if(!data.available)el('studioAIStatus').textContent='AI 模型尚未接通，钻石已到账。';
     else if(!data.diamonds)el('studioAIStatus').textContent='钻石已用完，仍可手动调整策略。';
-  }catch{if(seq===studioAISeq)el('studioAIStatus').textContent='暂时无法读取钻石余额，请刷新页面重试。';}
+  }catch{if(seq===studioAISeq){
+    studioAIBalanceError=true;paintStudioAI();
+    el('studioAIStatus').textContent='暂时无法读取钻石余额，请刷新页面重试。';
+  }}
 }
 function putStudioAIRule(rule) {
   el('studioType').value=rule.type;
@@ -903,6 +934,7 @@ async function submitStudioAI(event) {
   finally {if(seq===studioAISeq){studioAIPending=false;paintStudioAI();}}
 }
 if(beta){
+  paintStudioAI();
   el('studioAILogin').onclick=()=>el('openLogin').click();
   el('studioAIForm').onsubmit=submitStudioAI;
   el('studioAILoad').onclick=()=>{
