@@ -200,6 +200,7 @@ hold 0 1</textarea>
         <details class="studio-source"><summary>查看策略代码（JavaScript）</summary>
           <p>第一段是本策略实际使用的参数与调用方式，第二段是所有内置策略共用的信号源码。信号不等于成交，仍由模拟撮合处理。</p>
           <pre><code id="studioPresetConfig"></code></pre><pre><code id="studioPresetSource"></code></pre>
+          <p class="row"><button id="copyStrategyCode" type="button">复制代码</button><span id="copyStrategyCodeStatus" role="status" aria-live="polite"></span></p>
         </details>
       </section><button id="applyPreset" type="button" disabled>使用这套策略</button>
     </section>
@@ -730,6 +731,7 @@ function openWorkshop() {
   }).then(({presets,signalSource})=>{
     studioPresets=presets;
     el('studioPresetSource').textContent=signalSource||'当前服务没有提供信号源码。';
+    el('copyStrategyCode').dataset.sourceReady=String(typeof signalSource==='string'&&!!signalSource.trim());
     studioPreset=studioStore('default-loadout')?.presetId||'trend';
     paintStudioPresets();
   }).catch(()=>{
@@ -767,6 +769,7 @@ function paintStudioPresets() {
   el('studioPresetDetail').textContent=p?'触发阈值 '+Number((p.threshold*100).toPrecision(6))+'% · 模拟杠杆 ×'+p.leverage:'';
   el('studioPresetExplanation').textContent=p?.explanation||p?.description||'';
   el('studioPresetConfig').textContent=p?'const strategy = '+JSON.stringify({type:p.type,threshold:p.threshold,leverage:p.leverage},null,2)+';\nconst signal = strategySignal(strategy, history, position);':'';
+  el('copyStrategyCodeStatus').textContent='';
   refreshStudioStatus();
 }
 function refreshStudioStatus() {
@@ -820,6 +823,27 @@ if(beta){
     catch(error){el('workshopNotice').textContent=error.message;}
   };
   el('applyPreset').onclick=()=>applyStudio({presetId:studioPreset}).catch(e=>el('workshopNotice').textContent=e.message);
+  let copyingStrategyCode=false;
+  el('copyStrategyCode').onclick=async()=>{
+    if(copyingStrategyCode)return;
+    const button=el('copyStrategyCode'),status=el('copyStrategyCodeStatus');
+    const config=el('studioPresetConfig').textContent;
+    const source=el('studioPresetSource').textContent;
+    if(!config||button.dataset.sourceReady!=='true'){
+      status.textContent='复制失败：当前没有可复制的策略代码。';return;
+    }
+    const selected=studioPreset;
+    copyingStrategyCode=true;
+    status.textContent='';
+    try{
+      await navigator.clipboard.writeText(config+'\n\n'+source);
+      if(studioPreset===selected)status.textContent='已复制';
+    }catch{
+      if(studioPreset===selected)status.textContent='复制失败：请手动选中代码复制。';
+    }finally{
+      copyingStrategyCode=false;
+    }
+  };
   el('applyCustom').onclick=async()=>{
     try {const draft=saveStudioDraft();await applyStudio({presetId:'custom',index:draft.index},draft);}
     catch(e){el('workshopNotice').textContent=e.message;}

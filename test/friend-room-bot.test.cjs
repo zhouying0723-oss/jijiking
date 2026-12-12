@@ -497,6 +497,25 @@ test('Beta only serves its own path and never authenticates or changes productio
     assert.equal(el('studioPresetSource').textContent,signalSource);
   }
 
+  assert.match(html, /<button id="copyStrategyCode" type="button">复制代码<\/button>/);
+  const copy=el('copyStrategyCode'), copyStatus=el('copyStrategyCodeStatus');
+  let copied;
+  ctx.navigator.clipboard={writeText:async text=>{copied=text;}};
+  for(const i of [0,1]){
+    el('studioCatalog').children[i].onclick();
+    assert.equal(copyStatus.textContent,'');
+    await copy.onclick();
+    assert.equal(copied,el('studioPresetConfig').textContent+'\n\n'+signalSource);
+    assert.equal(copyStatus.textContent,'已复制');
+  }
+  ctx.navigator.clipboard={writeText:async()=>{throw Error('denied');}};
+  await copy.onclick();
+  assert.match(copyStatus.textContent,/复制失败/);
+  copy.dataset.sourceReady='false';
+  ctx.navigator.clipboard={writeText:async()=>{assert.fail('No source available');}};
+  await copy.onclick();
+  assert.match(copyStatus.textContent,/没有可复制/);
+
   assert.equal(el('studioThreshold').value,'0.3');
   el('studioType').value='reverse';el('studioThreshold').value='0.15';el('studioLeverage').value='1.5';
   el('saveCustom').onclick();
