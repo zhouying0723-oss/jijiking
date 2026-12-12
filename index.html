@@ -67,7 +67,11 @@ body{background:#f7f3ff;color:#26213e}header,main{max-width:1200px}header{align-
 #workshop .studio-preset small {font-size:12px;font-weight:600}
 #workshop .studio-form {display:grid;gap:9px}
 #workshop .studio-form label {display:grid;gap:4px;font-size:13px;font-weight:750}
-#workshop .studio-form :is(input,select) {width:100%;min-width:0;background:#f6eaff;color:#25133e;padding:9px;border:2px solid var(--ink);border-radius:10px;font:inherit}
+#workshop .studio-form :is(input,select,textarea) {width:100%;min-width:0;background:#f6eaff;color:#25133e;padding:9px;border:2px solid var(--ink);border-radius:10px;font:inherit}
+#workshop .studio-ai {margin-top:16px;border-top:1px solid #8057a7;padding-top:12px}
+#workshop .studio-ai textarea {resize:vertical;min-height:76px}
+#workshop .studio-ai small,#workshop .studio-ai p {line-height:1.55}
+#workshop .studio-ai [hidden] {display:none}
 #workshop .studio-numbers {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 #workshop #applyPreset,#workshop #applyCustom {background:var(--yellow)}
 #workshop .studio-detail {margin:12px 0;min-width:0;line-height:1.55}
@@ -217,13 +221,25 @@ hold 0 1</textarea>
         <small id="studioRule"></small>
         <div class="arena-actions"><button id="saveCustom" type="button">保存草稿</button><button id="applyCustom" type="button">使用这套方案</button></div>
       </div>
+      <section class="studio-form studio-ai" aria-labelledby="studioAITitle">
+        <div class="arena-card-top"><h3 id="studioAITitle">AI 改造机器人</h3><span class="arena-chip" id="studioAIBalance">登录领 10 钻石</span></div>
+        <small id="studioAIHelp">生成或修改各消耗 1 颗钻石，成功才扣。只生成模拟策略草稿，不会自动更换对局策略。</small>
+        <button id="studioAILogin" type="button">登录 / 注册测试账号</button>
+        <form id="studioAIForm" class="studio-form" hidden>
+          <label>用自然语言描述策略<textarea id="studioAIPrompt" maxlength="400" required placeholder="例如：跟随价格方向，涨跌 0.3% 才出手，用 2 倍模拟杠杆"></textarea></label>
+          <small>修改以当前编辑器参数为准。描述会发送给火山方舟，请勿输入个人信息。</small>
+          <div class="arena-actions"><button id="studioAICreate" type="submit">生成 · 1 钻石</button><button id="studioAIEdit" type="submit">修改 · 1 钻石</button></div>
+        </form>
+        <p id="studioAIStatus" role="status" aria-live="polite"></p>
+        <button id="studioAILoad" type="button" hidden>载入这套 AI 草稿</button>
+      </section>
     </section>
   </div>
   <section class="arena-card" aria-label="策略状态"><p id="workshopSelection"></p><p id="workshopNotice" role="status" aria-live="polite"></p></section>
 </section>
 <section class="arena-card" id="rankScreen"><div class="arena-card-top"><h3 id="rankTitle">房间阵容</h3><span class="arena-chip" id="rankTag">好友房</span></div><p id="rankNote"></p><ol class="arena-rank" id="rank"></ol></section>
 </div></div>
-<section class="card" id="rulesScreen" hidden><strong>本局模拟规则</strong><p>固定比特币，每局 1 分钟。选真实行情只影响报价，仍用虚拟资金撮合，不会在交易所下单。手续费 0.05%，滑点 0.04%，普通成交按每秒模拟流动性限额撮合。维持保证金率 8%，触发爆仓即强平并停止交易。终局用最后一笔模拟报价强制结算。每局仅可带一个策略，开局后锁定。真实行情、公开排位积分、AI 生成和社区策略授权待接入。</p></section>
+<section class="card" id="rulesScreen" hidden><strong>本局模拟规则</strong><p>固定比特币，每局 1 分钟。选真实行情只影响报价，仍用虚拟资金撮合，不会在交易所下单。手续费 0.05%，滑点 0.04%，普通成交按每秒模拟流动性限额撮合。维持保证金率 8%，触发爆仓即强平并停止交易。终局用最后一笔模拟报价强制结算。每局仅可带一个策略，开局后锁定。真实行情、公开排位积分和社区策略授权待接入。</p></section>
 </main>
 <footer class="site-footer"><span>© 2026 急急短线王</span><span>模拟交易 · 虚拟资金</span></footer>
 <script>
@@ -550,11 +566,12 @@ function showAccount({username, avatar}) {
   el('guestNickname').hidden = Boolean(username);
   el('navLogin').textContent = username ? '退出登录' : '登录';
   el('navLogin').classList.toggle('nav-logout', Boolean(username));
-  el('navLogin').hidden = beta;
-  el('openLogin').hidden = beta || Boolean(username);
+  el('navLogin').hidden = false;
+  el('openLogin').hidden = Boolean(username);
   el('accountName').textContent = username || '游客 · 未登录';
-  el('accountHint').textContent = beta ? '测试版不使用正式账号' : username ? '已登录' : '登录后查看段位和天梯排名';
+  el('accountHint').textContent = beta ? 'Beta 账号独立，请勿使用正式版密码' : username ? '已登录' : '登录后查看段位和天梯排名';
   el('openLogin').textContent = username ? '退出登录' : '登录 / 注册';
+  if(beta) refreshStudioAI();
 }
 function showAuthMode(mode) {
   authMode = mode;
@@ -596,7 +613,7 @@ el('loginForm').onsubmit = async event => {
 };
 const accountReady=accountRequest('me').then(showAccount).catch(() => {});
 if(beta){
-  const badge=document.createElement('strong');badge.textContent='Beta · 游客试玩';badge.className='beta-badge';
+  const badge=document.createElement('strong');badge.textContent='Beta · 游客试玩 / 独立测试账号';badge.className='beta-badge';
   document.querySelector('main').prepend(badge);
 }
 el('duel').onclick=()=>connect('create');
@@ -723,6 +740,7 @@ function openWorkshop() {
   }
   fillStudioEditor();
   refreshStudioStatus();
+  paintStudioAI();
   if(studioPresets.length)return;
   el('studioCount').textContent='读取中';
   return fetch('./api/strategies').then(r=>{
@@ -748,6 +766,7 @@ function fillStudioEditor() {
   el('studioThreshold').value=String(Number((s.threshold*100).toPrecision(12)));
   el('studioLeverage').value=String(s.leverage);
   updateStudioRule();
+  paintStudioAI();
 }
 function updateStudioRule() {
   const hold=el('studioType').value==='hold';
@@ -816,7 +835,80 @@ async function applyStudio(choice,draft) {
     showScreen('arena');
   } finally {studioBusy=false;refreshStudioStatus();}
 }
+let studioAIState=null, studioAISeq=0, studioAIRequest=null, studioAIPending=false;
+function paintStudioAI() {
+  if(!beta)return;
+  const state=studioAIState, logged=Boolean(accountName);
+  el('studioAIBalance').textContent=logged?(state?'💎 '+state.diamonds+' 颗':'读取中'):'注册领 10 钻石';
+  el('studioAILogin').hidden=logged;
+  el('studioAIForm').hidden=!logged||!state?.available;
+  el('studioAILoad').hidden=!logged||!state?.drafts?.[el('studioSlot').value];
+  for(const id of ['studioAICreate','studioAIEdit']) el(id).disabled=studioAIPending||!state?.diamonds;
+}
+async function refreshStudioAI() {
+  const seq=++studioAISeq;
+  studioAIState=null;studioAIRequest=null;studioAIPending=false;
+  el('studioAIPrompt').value='';
+  el('studioAIStatus').textContent='';
+  paintStudioAI();
+  if(!accountName)return;
+  try{
+    const r=await fetch('./api/workshop/ai');
+    const data=await r.json();
+    if(seq!==studioAISeq)return;
+    if(!r.ok||!Number.isInteger(data.diamonds))throw Error();
+    studioAIState=data;paintStudioAI();
+    if(!data.available)el('studioAIStatus').textContent='AI 模型尚未接通，钻石已到账。';
+    else if(!data.diamonds)el('studioAIStatus').textContent='钻石已用完，仍可手动调整策略。';
+  }catch{if(seq===studioAISeq)el('studioAIStatus').textContent='暂时无法读取钻石余额，请刷新页面重试。';}
+}
+function putStudioAIRule(rule) {
+  el('studioType').value=rule.type;
+  el('studioThreshold').value=String(Number((rule.threshold*100).toPrecision(12)));
+  el('studioLeverage').value=String(rule.leverage);
+  updateStudioRule();
+}
+async function submitStudioAI(event) {
+  event.preventDefault();
+  if(studioAIPending||!studioAIState?.available||!studioAIState.diamonds)return;
+  const note=el('studioAIStatus'), seq=studioAISeq;
+  const mode=event.submitter?.id==='studioAIEdit'?'edit':'create', slot=Number(el('studioSlot').value);
+  const prompt=el('studioAIPrompt').value.trim();
+  if(!prompt){note.textContent='请先描述你要的策略。';return;}
+  const input={slot,mode,prompt};
+  if(mode==='edit') {
+    const type=el('studioType').value, a=el('studioThreshold'), b=el('studioLeverage');
+    if(type!=='hold'&&(!a.value.trim()||!b.value.trim()||!a.checkValidity()||!b.checkValidity())){
+      note.textContent='请先填有效的阈值和杠杆。';return;
+    }
+    input.previous={type,threshold:type==='hold'?0:Number(a.value)/100,leverage:type==='hold'?1:Number(b.value)};
+  }
+  const signature=JSON.stringify(input);
+  if(studioAIRequest?.signature!==signature)studioAIRequest={signature,id:crypto.randomUUID()};
+  studioAIPending=true;paintStudioAI();note.textContent='AI 正在生成策略草稿…';
+  const editorSnapshot=['studioType','studioThreshold','studioLeverage'].map(id=>el(id).value).join('|');
+  try{
+    const r=await fetch('./api/workshop/ai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...input,requestId:studioAIRequest.id})});
+    const result=await r.json();
+    if(seq!==studioAISeq)return;
+    if(!r.ok){studioAIRequest=null;throw Error(result.error);}
+    studioAIRequest=null;
+    studioAIState=result;
+    const editorUnchanged=['studioType','studioThreshold','studioLeverage'].map(id=>el(id).value).join('|')===editorSnapshot;
+    const loaded=Number(el('studioSlot').value)===slot&&editorUnchanged;
+    if(loaded)putStudioAIRule(result.draft);
+    if(el('studioAIPrompt').value.trim()===prompt)el('studioAIPrompt').value='';
+    note.textContent=(mode==='edit'?'已修改':'已生成')+'方案'+['一','二','三'][slot]+'的草稿，扣 1 颗钻石。'+(loaded?'可直接保存草稿或使用。':'草稿已存到账号，可切回对应方案载入。');
+  }catch(error){if(seq===studioAISeq)note.textContent=studioAIRequest?'暂未收到结果，原样重试不会重复扣钻。':error.message;}
+  finally {if(seq===studioAISeq){studioAIPending=false;paintStudioAI();}}
+}
 if(beta){
+  el('studioAILogin').onclick=()=>el('openLogin').click();
+  el('studioAIForm').onsubmit=submitStudioAI;
+  el('studioAILoad').onclick=()=>{
+    const rule=studioAIState?.drafts?.[el('studioSlot').value];
+    if(rule){putStudioAIRule(rule);el('studioAIStatus').textContent='已载入 AI 草稿，可继续调整或使用。';}
+  };
   for(const id of ['studioSlot','studioType']) el(id).onchange=id==='studioSlot'?fillStudioEditor:updateStudioRule;
   el('saveCustom').onclick=()=>{
     try {saveStudioDraft();el('workshopNotice').textContent='草稿已保存，但没有更改对局策略。';}

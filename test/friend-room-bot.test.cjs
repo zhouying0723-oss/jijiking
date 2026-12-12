@@ -432,7 +432,7 @@ test('each named preset uses its own trading signal logic', ()=>{
 });
 
 
-test('Beta only serves its own path and never authenticates or changes production rooms', async t=>{
+test('Beta only serves its own path and isolates accounts and rooms', async t=>{
   const port=await availablePort(), authDir=fs.mkdtempSync(path.join(os.tmpdir(),'jijiking-beta-test-'));
   const child=spawn(process.execPath,[resolve(__dirname,'../server.cjs')],{
     env:{...process.env,JIJIKING_BETA:'1',PORT:String(port),BIND_ADDRESS:'127.0.0.1',JIJIKING_AUTH_DIR:authDir}
@@ -451,8 +451,8 @@ test('Beta only serves its own path and never authenticates or changes productio
   assert.equal((await fetch(origin+'/jijiking/')).status,404);
   const redirect=await fetch(base.slice(0,-1)+'?room=FAKE',{redirect:'manual'});
   assert.equal(redirect.headers.get('location'),'/jijiking/beta/?room=FAKE');
-  assert.deepEqual(await (await fetch(base+'api/auth/me')).json(),{username:null});
-  assert.equal((await fetch(base+'api/auth/register',{method:'POST'})).status,403);
+  assert.deepEqual(await (await fetch(base+'api/auth/me')).json(),{username:null,avatar:null});
+  assert.equal((await fetch(base+'api/auth/register',{method:'POST'})).status,415);
   const call=(action,fields={})=>fetch(base+'api/room',{method:'POST',body:JSON.stringify({action,...fields})});
   const room=await (await call('create',{nickname:'Beta 游客'})).json();
   assert.equal((await call('state',room)).status,200);
@@ -538,4 +538,77 @@ test('Beta only serves its own path and never authenticates or changes productio
   assert.equal((await call('addBot',room)).status,200);
   assert.equal((await call('start',room)).status,200);
   assert.equal((await call('loadout',{...room,presetId:'trend'})).status,409);
+});
+
+test('Beta AI accounts get 10 diamonds, pay only for validated drafts, and cannot overdraw', async t=>{
+  const port=await availablePort(), authDir=fs.mkdtempSync(path.join(os.tmpdir(),'jijiking-ai-test-'));
+  const wait=ms=>new Promise(r=>setTimeout(r,ms));
+  const env={...process.env,JIJIKING_BETA:'1',PORT:String(port),BIND_ADDRESS:'127.0.0.1',
+    JIJIKING_AUTH_DIR:authDir,JIJIKING_ARK_API_KEY:'fixture',JIJIKING_ARK_MODEL:'fixture-model'};
+  const boot=()=>spawn(process.execPath,['-e',`
+    const assert=require('node:assert/strict');
+    global.fetch=async (url,options)=>{
+      assert.equal(url,'https://ark.cn-beijing.volces.com/api/v3/chat/completions');
+      assert.equal(options.headers.Authorization,'Bearer fixture');
+      const sent=JSON.parse(options.body);
+      assert.equal(sent.model,'fixture-model');
+      const {prompt,previous}=JSON.parse(sent.messages[1].content);
+      if(prompt==='network') throw Error('offline');
+      if(prompt==='slow') await new Promise(r=>setTimeout(r,150));
+      const rule=prompt==='unsupported'?{unsupported:true}:prompt==='invalid'?{type:'trend',threshold:9,leverage:2}:
+        previous?{...previous,leverage:3}:{type:'trend',threshold:0.003,leverage:2};
+      return {ok:true,json:async()=>({choices:[{finish_reason:'stop',message:{content:JSON.stringify(rule)}}]})};
+    };
+    require(${JSON.stringify(resolve(__dirname,'../server.cjs'))});
+  `],{env});
+  let child=boot();
+  t.after(async()=>{if(child.exitCode===null){child.kill();await once(child,'exit');}fs.rmSync(authDir,{recursive:true,force:true});});
+  const base='http://127.0.0.1:'+port+'/jijiking/beta/';
+  const waitReady=async()=>{for(let i=0;i<60;i++){try{await fetch(base);return;}catch{await wait(25);}}assert.fail('no server');};
+  await waitReady();
+  const call=async(path,data,cookie='')=>{
+    const headers={cookie};
+    if(data!==undefined)headers['Content-Type']='application/json';
+    return fetch(base+'api/'+path,{method:data===undefined?'GET':'POST',headers,body:JSON.stringify(data)});
+  };
+  const ai=(args,cookie)=>call('workshop/ai',args,cookie);
+  const authData={username:'AI_Tester',password:'local-only-strong-password'};
+  const signup=await call('auth/register',authData);
+  assert.equal(signup.status,201);
+  const header=signup.headers.get('set-cookie');
+  assert.match(header,/^jijiking_beta_account=.+Path=\/jijiking\/beta\/; HttpOnly; SameSite=Strict; Secure/);
+  const cookie=header.split(';')[0], other=(await call('auth/register',{...authData,username:'AI_Other'})).headers.get('set-cookie').split(';')[0];
+  const wallet=async(c=cookie)=>(await (await ai(undefined,c)).json());
+  assert.deepEqual(await wallet(),{available:true,diamonds:10,drafts:{}});
+  assert.equal((await wallet(cookie.replace('jijiking_beta_account','jijiking_account'))).diamonds,null);
+  const req=(n,prompt='生成顺势策略',more={})=>({slot:0,mode:'create',requestId:'12345678-abcd-1234-abcd-'+String(n).padStart(12,'0'),prompt,...more});
+  assert.equal((await ai(req(0))).status,401);
+  for(const [prompt,code] of [['unsupported',422],['network',502],['invalid',502]]){
+    assert.equal((await ai(req(1,prompt),cookie)).status,code);
+    assert.equal((await wallet()).diamonds,10);
+  }
+  const generated=await ai(req(2),cookie);
+  assert.equal(generated.status,200);
+  const {draft}=await generated.json();
+  assert.deepEqual(draft,{type:'trend',threshold:0.003,leverage:2});
+  assert.equal((await (await ai(req(2),cookie)).json()).diamonds,9);
+  assert.equal((await ai(req(2,'different'),cookie)).status,409);
+  const edited=await ai(req(3,'杠杆调为三倍',{mode:'edit',previous:draft}),cookie);
+  assert.equal((await edited.json()).draft.leverage,3);
+  assert.equal((await wallet()).diamonds,8);
+  assert.deepEqual(await wallet(other),{available:true,diamonds:10,drafts:{}});
+  child.kill();await once(child,'exit');child=boot();await waitReady();
+  const restored=await wallet();
+  assert.equal(restored.diamonds,8);
+  assert.equal(restored.drafts[0].leverage,3);
+  for(let n=4;n<=10;n++)assert.equal((await ai(req(n),cookie)).status,200);
+  assert.equal((await wallet()).diamonds,1);
+  const two=await Promise.all([ai(req(11,'slow'),cookie),ai(req(12,'slow'),cookie)]);
+  assert.deepEqual(two.map(r=>r.status).sort(),[200,429]);
+  assert.equal((await wallet()).diamonds,0);
+  assert.equal((await ai(req(13),cookie)).status,409);
+  const relogin=await call('auth/login',authData);
+  assert.equal((await wallet(relogin.headers.get('set-cookie').split(';')[0])).diamonds,0);
+  assert.equal((await call('auth/register',authData)).status,409);
+  assert.equal(fs.existsSync(path.join(authDir,'accounts.json')),false);
 });

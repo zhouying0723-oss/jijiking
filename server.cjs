@@ -231,7 +231,7 @@ function validate(s) {
 }
 async function roomIdentity(req,rawName,seat) {
   // Use the same cookie validation as /api/auth/me, not a browser-supplied account name.
-  const profile=beta?{}:await auth({method:'GET',headers:req.headers},null,'/api/auth/me',null,(_res,_code,data)=>data);
+  const profile=await auth({method:'GET',headers:req.headers},null,'/api/auth/me',null,(_res,_code,data)=>data);
   if(profile.username) return {name:profile.username,guest:false};
   const clean=typeof rawName==='string' ? rawName.normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu,'').trim() : '';
   let name=Array.from(clean).slice(0,16).join('');
@@ -331,9 +331,11 @@ http.createServer(async(req,res)=>{
     presets:presets.map(p=>({...p,explanation:studioExplanations[p.id]})),
     signalSource:studioSignalSource
   });
+  if (beta && path==='/api/workshop/ai') {
+    try { return await auth.workshopAI(req,res,body,reply); }
+    catch { return reply(res,500,{error:'策略服务暂时无法处理请求'}); }
+  }
   if (path.startsWith('/api/auth/')) {
-    if(beta) return path==='/api/auth/me'&&req.method==='GET' ? reply(res,200,{username:null})
-      : reply(res,403,{error:'Beta 只开放游客试玩'});
     try { return await auth(req, res, path, body, reply); }
     catch (error) { console.error(error); return reply(res,500,{error:'账号服务暂时无法处理请求'}); }
   }
